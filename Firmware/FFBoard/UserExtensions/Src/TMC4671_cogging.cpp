@@ -501,7 +501,6 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 	const int8_t dirs[2] = {1, -1};
 	buf.dual_dir_separated = true;
 	float dt_sec = (float)enc.base_period_us / 1000000.0f;
-	float iq_ema_alpha = clip<float, float>((2.0f * PI * 150.0f * enc.dt_decimated) / (1.0f + 2.0f * PI * 150.0f * enc.dt_decimated), 0.1f, 0.9f);
 
 	for (int8_t p : dirs) {
 		if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
@@ -527,7 +526,7 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 			uint32_t dec_cnt = 0;
 			float iq_cmd = 0.0f;
 			float prev_iq_cmd = 0.0f;
-			float iq_mag_filt = 0.0f;
+			float iq_mag_raw = 0.0f;
 
 			tmc.startCalibTimers(TIM_TMC_ARR);
 			while (HAL_GetTick() - tmc.calibStartTime < REVOLUTION_TIME_MS && !isEstopActive() && tmc.hasPower()) {
@@ -556,9 +555,8 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 					prev_iq_cmd = iq_cmd;
 					iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
-					// Symmetric causal alignment: half-step delayed iq_cmd matches centered acceleration sample
-					float iq_mag_raw = 0.5f * (iq_cmd + prev_iq_cmd) - iq_inertia;
-					iq_mag_filt += iq_ema_alpha * (iq_mag_raw - iq_mag_filt);
+					// Causal inertia alignment: backward-differenced acceleration is centered at n-1, matching prev_iq_cmd.
+					iq_mag_raw = prev_iq_cmd - iq_inertia;
 
 					if (HAL_GetTick() - tmc.calibStartTime > COGGING_WARMUP_MS) {
 						if (fabsf(error) > max_err_seen) max_err_seen = fabsf(error);
@@ -579,8 +577,8 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 
 					float cur_s = s1, cur_c = c1;
 					for (int k = 1; k < COGGING_CALIB_DFT_HARMONICS; k++) {
-						cur_cos_acc[k] += (iq_mag_filt * cur_c);
-						cur_sin_acc[k] += (iq_mag_filt * cur_s);
+						cur_cos_acc[k] += (iq_mag_raw * cur_c);
+						cur_sin_acc[k] += (iq_mag_raw * cur_s);
 #ifdef COGGING_CALIB_ENABLE_ID_DIAG
 						buf.id_acc_cos[k] += (id * cur_c);
 						buf.id_acc_sin[k] += (id * cur_s);
@@ -731,7 +729,6 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	float tau_lead_sum = 0.0f;
 	int tau_lead_cnt = 0;
 	float tier_dt_sec = (float)enc.base_period_us / 1000000.0f;
-	float tier_ema_alpha = clip<float, float>((2.0f * PI * 180.0f * enc.dt_decimated) / (1.0f + 2.0f * PI * 180.0f * enc.dt_decimated), 0.15f, 0.9f);
 
 	for (int t = 0; t < 3 && !isEstopActive() && tmc.hasPower(); t++) {
 		float cur_tier_rpm = tier_rpms[t];
@@ -760,7 +757,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			uint32_t dec_cnt = 0;
 			float iq_cmd = 0.0f;
 			float prev_iq_cmd = 0.0f;
-			float iq_mag_filt = 0.0f;
+			float iq_mag_raw = 0.0f;
 
 			tmc.startCalibTimers(TIM_TMC_ARR);
 			while (integrated_dist < 1.0f && (HAL_GetTick() - t_start) < t_timeout && !isEstopActive() && tmc.hasPower()) {
@@ -786,8 +783,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 					prev_iq_cmd = iq_cmd;
 					iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
-					float iq_mag_raw = 0.5f * (iq_cmd + prev_iq_cmd) - iq_inertia;
-					iq_mag_filt += tier_ema_alpha * (iq_mag_raw - iq_mag_filt);
+					iq_mag_raw = prev_iq_cmd - iq_inertia;
 					tmc.applySafeTorque(iq_cmd);
 				}
 				dec_cnt++;
@@ -798,8 +794,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 						if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
 							float s_h, c_h;
 							arm_sin_cos_f32(pos_deg * (float)tmc.cogging_harmonics[i].order, &s_h, &c_h);
-							acc_c[i] += iq_mag_filt * c_h;
-							acc_s[i] += iq_mag_filt * s_h;
+							acc_c[i] += iq_mag_raw * c_h;
+							acc_s[i] += iq_mag_raw * s_h;
 						}
 					}
 					t_samples++;
@@ -885,7 +881,6 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 	float target_rpm = (actual_pos_f > 0.0f) ? -enc.calib_rpm : enc.calib_rpm;
 	float scale_target_vel = target_rpm / 60.0f;
 	float dt_sec = (float)enc.base_period_us / 1000000.0f;
-	float scale_ema_alpha = clip<float, float>((2.0f * PI * 150.0f * enc.dt_decimated) / (1.0f + 2.0f * PI * 150.0f * enc.dt_decimated), 0.1f, 0.9f);
 
 	broadcastLog(0, "STEP 4.5/4: Fine-tuning Cogging Scale (Main harmonic: H%u, Amp: %.1f)",
 		tmc.cogging_harmonics[main_h].order, tmc.cogging_harmonics[main_h].amplitude);
@@ -929,7 +924,7 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 		uint32_t iter_start_tick = HAL_GetTick();
 		uint32_t iter_timeout = (uint32_t)((segment_target * 60000.0f) / enc.calib_rpm) + 3000;
 		uint32_t dec_cnt = 0;
-		float iq_cmd = 0.0f, prev_iq_cmd = 0.0f, iq_mag_filt = 0.0f;
+		float iq_cmd = 0.0f, prev_iq_cmd = 0.0f, iq_mag_raw = 0.0f;
 		float scale_prev_pos = actual_pos_f;
 		float scale_prev_vel = scale_target_vel;
 
@@ -955,8 +950,7 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 				prev_iq_cmd = iq_cmd;
 				iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
-				float iq_mag_raw = 0.5f * (iq_cmd + prev_iq_cmd) - iq_inertia;
-				iq_mag_filt += scale_ema_alpha * (iq_mag_raw - iq_mag_filt);
+				iq_mag_raw = prev_iq_cmd - iq_inertia;
 
 				float angle_rad = filt_pos_f * 2.0f * PI;
 				float compensation = 0.0f;
@@ -972,8 +966,8 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 			if (HAL_GetTick() - iter_start_tick > 200) {
 				float s, c;
 				arm_sin_cos_f32(filt_pos_f * 360.0f * tmc.cogging_harmonics[main_h].order, &s, &c);
-				acc_re += iq_mag_filt * c;
-				acc_im += iq_mag_filt * s;
+				acc_re += iq_mag_raw * c;
+				acc_im += iq_mag_raw * s;
 				samples++;
 				segment_dist += fabsf(step);
 			}
