@@ -138,6 +138,11 @@ void EncoderBissC::spiRxCompleted(SPIPort* port) {
 	lastUpdateTick = HAL_GetTick();
 }
 
+void EncoderBissC::spiRequestError(SPIPort* port){
+	numErrors++;
+	waitData = false;
+}
+
 EncoderType EncoderBissC::getEncoderType(){
 	return EncoderType::absolute;
 }
@@ -231,7 +236,7 @@ void EncoderBissC::triggerRead() {
     if (!waitData) {
         // Trigger a new BiSS-C read cycle.
         waitData = true;
-        spiPort.receive_IT(spi_buf, bytes, this);
+        spiPort.receive_DMA(spi_buf, bytes, this);
     }
 }
 

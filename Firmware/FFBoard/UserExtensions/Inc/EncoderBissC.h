@@ -50,6 +50,7 @@ public:
 	void configSPI();
 	void acquirePosition();
 	void spiRxCompleted(SPIPort* port) override;
+	void spiRequestError(SPIPort* port) override;
 
 
 
