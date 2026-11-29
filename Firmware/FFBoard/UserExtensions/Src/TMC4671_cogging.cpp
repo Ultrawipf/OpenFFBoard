@@ -267,7 +267,7 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	broadcastLog(0, "STEP 2/4: Physical System Identification (2-Speed Friction + Dual-Dir Inertia)...");
 
 	sysid.max_test_torque = tmc.bangInitPower > 0 ? (float)tmc.bangInitPower * 0.8f : 2000.0f;
-	float starting_torque = tmc.bangInitPower > 0 ? clip<float, float>((float)tmc.bangInitPower * 0.05f, 50.0f, 250.0f) : 100.0f;
+	float starting_torque = tmc.bangInitPower > 0 ? clip<float, float>((float)tmc.bangInitPower * 0.01f, 30.0f, 60.0f) : 50.0f;
 
 	if (tmc.coggingSpeedP != 0.0f || tmc.coggingSpeedI != 0.0f) {
 		sysid.ctrl.Kp = tmc.coggingSpeedP;
@@ -291,7 +291,7 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 		if (fabsf(tmc.getWrappedError(start_pos, tmc.getAbsolutePosition())) > 0.005f) {
 			friction_broken = true;
 		} else {
-			tuning_torque += (tuning_torque < 500.0f) ? 50.0f : 100.0f;
+			tuning_torque += (tuning_torque < 250.0f) ? 25.0f : ((tuning_torque < 500.0f) ? 50.0f : 100.0f);
 		}
 		refreshWatchdog();
 	}
@@ -381,8 +381,8 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 
 	// --- Step 2.3: Dual-direction Inertia J corrected for Coulomb friction Tc ---
 	broadcastLog(0, "Step 2.3: Measuring Inertia J (dual-dir pulse, net torque = T_pulse - Tc)...");
-	float j_torque_min = std::min<float>(sysid.dynamic_friction + 300.0f, sysid.max_test_torque * 0.75f);
-	float j_torque = clip<float, float>(breakout_torque * 2.2f, j_torque_min, sysid.max_test_torque * 0.75f);
+	float j_torque_min = std::min<float>(sysid.dynamic_friction + 700.0f, sysid.max_test_torque * 0.75f);
+	float j_torque = clip<float, float>(breakout_torque * 3.5f, j_torque_min, sysid.max_test_torque * 0.75f);
 	float net_j_torque = std::max<float>(100.0f, j_torque - sysid.dynamic_friction);
 	float j_sum = 0.0f;
 	int j_valid_cnt = 0;
@@ -424,9 +424,11 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	float wn = 2.0f * PI * f_bw;
 
 	float kv_discrete_limit = (enc.dt_decimated > 0.00005f) ? (0.35f * J_turns / enc.dt_decimated) : 50000.0f;
-	sysid.ctrl.Kp = clip<float, float>(1.6f * wn * wn * J_turns * enc.resolution_penalty, 250.0f, 250000.0f);
+	float kp_max = (enc.dt_decimated > 0.00005f) ? std::min<float>(1500000.0f, 0.25f * J_turns / (enc.dt_decimated * enc.dt_decimated)) : 1500000.0f;
+	float ki_max = std::min<float>(5000000.0f, kp_max * 10.0f);
+	sysid.ctrl.Kp = clip<float, float>(1.6f * wn * wn * J_turns * enc.resolution_penalty, 250.0f, std::max<float>(250.0f, kp_max));
 	sysid.ctrl.Kv = clip<float, float>((2.2f * wn * J_turns - B_turns) * enc.resolution_penalty, 0.0f, kv_discrete_limit);
-	sysid.ctrl.Ki = clip<float, float>(0.35f * wn * wn * wn * J_turns * enc.resolution_penalty * enc.resolution_penalty, 10.0f, 200000.0f);
+	sysid.ctrl.Ki = clip<float, float>(0.35f * wn * wn * wn * J_turns * enc.resolution_penalty * enc.resolution_penalty, 10.0f, std::max<float>(10.0f, ki_max));
 	sysid.ctrl.int_limit = sysid.max_test_torque * 0.6f;
 
 	float fc_vel = 3.0f * f_bw;
