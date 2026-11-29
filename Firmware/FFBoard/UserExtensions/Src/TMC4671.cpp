@@ -7,6 +7,7 @@
 
 #include "TMC4671.h"
 #include <cstdarg>
+#include <cstdio>
 #include <new>
 #ifdef TMC4671DRIVER
 #include "ledEffects.h"
@@ -3527,37 +3528,34 @@ CommandStatus TMC4671::command(const ParsedCommand& cmd,std::vector<CommandReply
 
 	case TMC4671_commands::coggingTable:
 		if(cmd.type == CMDtype::get){
+			int32_t lead_us = (int32_t)roundf(clip<float, float>(this->cogging_phase_lead_time, 0.0f, 0.010f) * 1000000.0f);
 			std::string s;
 			s.reserve(512);
-			s = "item:0,data:(";
+			char entry[48];
+			snprintf(entry, sizeof(entry), "lead_us:%ld,harm:(", (long)lead_us);
+			s.append(entry);
 
-			for (uint16_t order = 0; order < COGGING_CALIB_DFT_HARMONICS; order++) {
-				
-				int16_t val = 0;
-				for (uint8_t n = 0; n < COGGING_HARMONICS_COUNT; n++) {
-					if (cogging_harmonics[n].order == order && cogging_harmonics[n].amplitude > 0.0f) {
-						val = (int16_t)cogging_harmonics[n].amplitude;
-						break;
+			bool first = true;
+			for (uint8_t n = 0; n < COGGING_HARMONICS_COUNT; n++) {
+				if (cogging_harmonics[n].order > 0 && cogging_harmonics[n].amplitude > 0.0f &&
+					std::isfinite(cogging_harmonics[n].amplitude) && std::isfinite(cogging_harmonics[n].phase)) {
+					int32_t amp_x10 = (int32_t)roundf(clip<float, float>(cogging_harmonics[n].amplitude, 0.0f, 32767.0f) * 10.0f);
+					if (amp_x10 <= 0) {
+						continue;
 					}
-				}
-
-				s.append(std::to_string(val));
-
-				if (s.length() >= 500) { // send data by string cut at 500 items
-					s.append(")");
-					CommandHandler::broadcastCommandReply(CommandReply(s,0), (uint32_t)TMC4671_commands::coggingTable, CMDtype::get);
-					s.clear();
-					s = "item:" + std::to_string(order+1) + ",data:(";
-				} else {
-					if (order < COGGING_CALIB_DFT_HARMONICS - 1) {
+					int32_t phase_mrad = (int32_t)roundf(clip<float, float>(cogging_harmonics[n].phase, -3.141593f, 3.141593f) * 1000.0f);
+					if (!first) {
 						s.append(",");
 					}
+					snprintf(entry, sizeof(entry), "%u:%ld:%ld:%d",
+						(unsigned)cogging_harmonics[n].order, (long)amp_x10, (long)phase_mrad, (int)cogging_harmonics[n].speed_delta);
+					s.append(entry);
+					first = false;
 				}
 			}
 
 			s.append(")");
-			CommandHandler::broadcastCommandReply(CommandReply(s,0), (uint32_t)TMC4671_commands::coggingTable, CMDtype::get);
-			return CommandStatus::NO_REPLY;
+			replies.emplace_back(s, 0);
 		} else if(cmd.type == CMDtype::set && cmd.val == 0) {
 			clearCoggingTable();
 		} else {
