@@ -1146,11 +1146,11 @@ void TMC4671CoggingCalibrator::run() {
 			if (!acquireTier0Dft(enc, sysid, dftBuf, &errorMessage))                  goto cleanup;
 			if (!extractHarmonics(dftBuf, main_h, max_order, &errorMessage))          goto cleanup;
 			if (!profileMultiSpeedRipple(enc, sysid, main_h, max_order, &errorMessage)) goto cleanup;
+			if (!calibrateScale(enc, sysid, main_h, &errorMessage))                   goto cleanup;
 
 			tmc.saveCoggingTable();
 			broadcastLog(0, "Cogging & ripple table saved to flash");
 
-			if (!calibrateScale(enc, sysid, main_h, &errorMessage))                   goto cleanup;
 			if (!returnToCenter(enc, sysid, &errorMessage))                           goto cleanup;
 		}
 	}

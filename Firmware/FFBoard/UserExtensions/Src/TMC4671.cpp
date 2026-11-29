@@ -172,6 +172,10 @@ void TMC4671::saveAdcParams(){
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
 void TMC4671::saveCoggingTable(){
 	Flash_WriteCoggingTable(this->drv_address - 1, (void*)this->cogging_harmonics);
+	uint16_t coggingFlash = (cogging_enabled ? 1 : 0);
+	Flash_Write(flashAddrs.coggingEnable, coggingFlash);
+	int16_t scale_int = clip<float>(this->cogging_scale * 10000.0f, -32767, 32767);
+	Flash_Write(flashAddrs.coggingScale, (uint16_t)scale_int);
 }
 
 void TMC4671::clearCoggingTable(){
