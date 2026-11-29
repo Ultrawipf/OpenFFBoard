@@ -968,14 +968,17 @@ int16_t TMC4671::getPhiEfromExternalEncoder(){
 	if(ext_cpr == 0){
 		return 0;
 	}
-	int64_t phiE_t = (int64_t)drvEncoder->getPosAbs() * 0xffff;
+	int64_t cpr = (int64_t)ext_cpr;
+	int64_t pos = (int64_t)drvEncoder->getPosAbs();
 	if(this->conf.encoderReversed){
-		phiE_t = -phiE_t;
+		pos = -pos;
 	}
-	int32_t phiE = (int32_t)(phiE_t / (int64_t)ext_cpr);
-	phiE = (phiE * conf.motconf.pole_pairs) & 0xffff; // scale to pole pairs
-	//int16_t phiE = (drvEncoder->getPosAbs_f() * (float)0xffff) * conf.motconf.pole_pairs + externalEncoderPhieOffset;
-	return(phiE+externalEncoderPhieOffset);
+	int64_t pos_mod = pos % cpr;
+	if(pos_mod < 0){
+		pos_mod += cpr;
+	}
+	uint32_t phiE = (uint32_t)((pos_mod * 65536LL * (int64_t)conf.motconf.pole_pairs) / cpr) & 0xffffu;
+	return (int16_t)(phiE + (uint16_t)externalEncoderPhieOffset);
 }
 
 // PhiE is read only
@@ -3726,7 +3729,7 @@ void TMC4671::TMC_ExternalEncoderUpdateThread::Run(){
 		// Re-verify PhiE source before writing 0x1C so calibration open-loop/fixed phase is never overwritten.
 		if(tmc->usingExternalEncoder() && tmc->externalEncoderAllowed() && tmc->conf.motconf.phiEsource == PhiE::extEncoder){
 			if(!tmc->spiPort.isTaken()){
-				tmc->writeRegAsync(0x1C, (tmc->getPhiEfromExternalEncoder())); // Write phiE_ext
+				tmc->writeRegAsync(0x1C, (uint16_t)tmc->getPhiEfromExternalEncoder()); // Write phiE_ext
 			}
 			if(tmc->motorReady() && tmc->motorEnabledRequested && !tmc->isEmergencyActive() && !tmc->isCalibrationInProgress()){
 				int16_t cmd = tmc->baseTorqueCmd.load(std::memory_order_relaxed);
