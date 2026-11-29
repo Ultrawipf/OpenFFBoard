@@ -26,11 +26,11 @@ if ($makeBin -and $gccBin) {
     
     # 5. Make all targets
     make MCU_TARGET=F407VG clean
-    make MCU_TARGET=F407VG -j$jobs
+    make MCU_TARGET=F407VG "-j$jobs"
     make MCU_TARGET=F407VG_DISCO clean
-    make MCU_TARGET=F407VG_DISCO -j$jobs
+    make MCU_TARGET=F407VG_DISCO "-j$jobs"
     make MCU_TARGET=F411RE clean
-    make MCU_TARGET=F411RE -j$jobs
+    make MCU_TARGET=F411RE "-j$jobs"
 } else {
     Write-Host "[ERROR] Can't detect make tools. Check than STM32CubeIDE is in directory $stPath" -ForegroundColor Red
 }
