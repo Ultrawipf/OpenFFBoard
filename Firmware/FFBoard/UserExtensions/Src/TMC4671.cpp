@@ -2583,9 +2583,9 @@ void TMC4671::writeRegAsyncLocked(uint8_t reg,uint32_t dat){
 	memcpy(spi_buf+1,&dat,4);
 
 #ifdef TMC4671_ALLOW_DMA
-	spiPort.transmitReceive_DMA(this->spi_buf, this->spi_buf, 5, this);
+	spiPort.transmit_DMA(this->spi_buf, 5, this);
 #else
-	spiPort.transmitReceive_IT(this->spi_buf, this->spi_buf, 5, this);
+	spiPort.transmit_IT(this->spi_buf, 5, this);
 #endif
 }
 
