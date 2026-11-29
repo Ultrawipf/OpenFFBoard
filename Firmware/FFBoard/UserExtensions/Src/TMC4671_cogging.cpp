@@ -864,7 +864,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		}
 	}
 	if (tau_lead_cnt > 0) {
-		tmc.cogging_phase_lead_time = clip<float, float>(0.0005f + (tau_lead_sum / (float)tau_lead_cnt), 0.0002f, 0.0030f);
+		// Remove hardcoded 0.5ms 1kHz ZOH offset and cap lead time to prevent >90 deg over-phasing on high harmonics (e.g. H108).
+		tmc.cogging_phase_lead_time = clip<float, float>(tau_lead_sum / (float)tau_lead_cnt, 0.0001f, 0.0015f);
 	}
 	broadcastLog(0, "Ripple fit done -> H%u speed_delta:%d | PhaseLead: %.2f ms",
 		tmc.cogging_harmonics[main_h].order, tmc.cogging_harmonics[main_h].speed_delta, tmc.cogging_phase_lead_time * 1000.0f);
