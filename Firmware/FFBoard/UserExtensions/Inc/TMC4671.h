@@ -10,6 +10,7 @@
 #include "constants.h"
 #ifdef TMC4671DRIVER
 #include <vector>
+#include <atomic>
 #include "cppmain.h"
 #include "MotorDriver.h"
 #include "Encoder.h"
@@ -808,6 +809,9 @@ private:
 	void enterHardError();
 	bool isHardwareEnableHigh();
 	bool checkHardwareEstop();
+	void applyTorqueWithAnticogging(int16_t power, bool highRate4kHz);
+	std::atomic<int16_t> baseTorqueCmd{0};
+	inline bool isExtEncTorqueLoopActive() { return usingExternalEncoder() && externalEncoderAllowed() && conf.motconf.phiEsource == PhiE::extEncoder && extEncUpdater != nullptr; }
 
 	void encoderInit();
 	void errorCallback(const Error &error, bool cleared);

@@ -1804,6 +1804,7 @@ bool TMC4671::enablePowerStageForCalibration(bool requireAdcCalib){
 }
 
 void TMC4671::disablePowerStage(bool resetEnablePin){
+	baseTorqueCmd.store(0, std::memory_order_relaxed);
 	// Disable driver enable pin (optional) and zero hardware torque, motion mode, and FOC PWM.
 	if(resetEnablePin){
 		enablePin.reset();
@@ -1901,6 +1902,7 @@ void TMC4671::emergencyStop(bool reset){
 		emergency = true;
 		enablePin.reset(); // Cut hardware driver enable pin immediately (ISR-safe).
 		motorEnabledRequested = false;
+		baseTorqueCmd.store(0, std::memory_order_relaxed);
 		// Defer blocking SPI shutdown commands to the TMC thread when called from an ISR.
 		if(!inIsr()){
 			this->stopMotor();
@@ -1938,8 +1940,23 @@ int16_t TMC4671::controlFluxDissipate(){
  * For ADC linearity reasons under 25000 is recommended
  */
 void TMC4671::turn(int16_t power){
+	if(isEmergencyActive() || !(this->motorReady() && motorEnabledRequested)){
+		baseTorqueCmd.store(0, std::memory_order_relaxed);
+		return;
+	}
+	baseTorqueCmd.store(power, std::memory_order_relaxed);
+	if(isExtEncTorqueLoopActive()){
+		return;
+	}
 	// Avoid blocking SPI transactions inside an ISR; emergencyStop handles hardware pin cutoff.
-	if(inIsr() || !(this->motorReady() && motorEnabledRequested))
+	if(inIsr())
+		return;
+
+	applyTorqueWithAnticogging(power, false);
+}
+
+void TMC4671::applyTorqueWithAnticogging(int16_t power, bool highRate4kHz){
+	if(inIsr() || isEmergencyActive() || !(this->motorReady() && motorEnabledRequested) || this->isCalibrationInProgress())
 		return;
 
 	int32_t flux = 0;
@@ -1948,17 +1965,18 @@ void TMC4671::turn(int16_t power){
 
 	// Anticogging & dynamic speed-dependent ripple compensation
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
-	if (cogging_enabled && !this->isCalibrationInProgress()) {
+	if (cogging_enabled) {
 		float pos_f = this->getFilteredPosition();
 
 		// 1. Ultra-fast instantaneous speed estimation (turns/s) from pos_f (0 extra SPI reads)
+		const float vel_alpha = highRate4kHz ? 0.075f : 0.25f;
 		uint32_t now_us = micros();
 		uint32_t dt_us = now_us - last_turn_us;
 		last_turn_us = now_us;
 		if (dt_us > 50 && dt_us < 50000) {
 			float dpos = getWrappedError(pos_f, last_turn_pos_f);
 			float inst_vel = (dpos * 1000000.0f) / (float)dt_us;
-			turn_vel_filtered += 0.25f * (inst_vel - turn_vel_filtered);
+			turn_vel_filtered += vel_alpha * (inst_vel - turn_vel_filtered);
 		} else {
 			turn_vel_filtered = 0.0f;
 		}
@@ -1971,10 +1989,14 @@ void TMC4671::turn(int16_t power){
 
 		// 3. Predictive phase-lead factored OUTSIDE the harmonic loop (0 extra trig cost inside loop)
 		// Automatically applies delta_phi_k = 2*PI * k * w * tau_lead to every harmonic order k
-		float pred_pos_f = pos_f + (turn_vel_filtered * this->cogging_phase_lead_time);
+		float eff_lead_time = clip<float, float>(this->cogging_phase_lead_time, 0.0f, 0.0015f);
+		float pred_pos_f = pos_f + (turn_vel_filtered * eff_lead_time);
 		float angle_rad = pred_pos_f * (2.0f * PI);
 
 		// 4. Fourier synthesis with speed-dependent ripple modulation and ZOH anti-aliasing roll-off
+		const float aa_start_hz = highRate4kHz ? 600.0f : 200.0f;
+		const float aa_end_hz   = highRate4kHz ? 1000.0f : 350.0f;
+		const float aa_inv_span = 1.0f / (aa_end_hz - aa_start_hz);
 		float compensation = 0.0f;
 		for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 			float base_amp = cogging_harmonics[i].amplitude;
@@ -1982,12 +2004,12 @@ void TMC4671::turn(int16_t power){
 				uint16_t order = cogging_harmonics[i].order;
 				float harm_freq_hz = (float)order * abs_vel;
 
-				// Soft anti-aliasing cut-off above 200..350 Hz to prevent ZOH phase inversion at high RPM
-				if (harm_freq_hz < 350.0f) {
+				// Soft anti-aliasing cut-off to prevent ZOH phase inversion at high RPM
+				if (harm_freq_hz < aa_end_hz) {
 					float dyn_amp = base_amp + ((float)cogging_harmonics[i].speed_delta * speed_factor);
 					dyn_amp = clip<float, float>(dyn_amp, 0.0f, base_amp * 3.0f);
-					if (harm_freq_hz > 200.0f) {
-						dyn_amp *= (350.0f - harm_freq_hz) * (1.0f / 150.0f);
+					if (harm_freq_hz > aa_start_hz) {
+						dyn_amp *= (aa_end_hz - harm_freq_hz) * aa_inv_span;
 					}
 					compensation += dyn_amp * arm_sin_f32(angle_rad * (float)order + cogging_harmonics[i].phase);
 				}
@@ -2001,6 +2023,8 @@ void TMC4671::turn(int16_t power){
 	} else {
 		this->last_anticogging_torque = 0;
 	}
+#else
+	(void)highRate4kHz;
 #endif
 
 	// Invert total motor torque only when commutating via a reversed external encoder.
@@ -3690,16 +3714,26 @@ uint32_t TMC4671::getActualCalibPeriod(uint32_t target_period_us) {
 /**
  * Medium priority task to update external encoders
  */
-TMC4671::TMC_ExternalEncoderUpdateThread::TMC_ExternalEncoderUpdateThread(TMC4671* tmc) : cpp_freertos::Thread("TMCENC",80,33),tmc(tmc){
+TMC4671::TMC_ExternalEncoderUpdateThread::TMC_ExternalEncoderUpdateThread(TMC4671* tmc) : cpp_freertos::Thread("TMCENC",320,33),tmc(tmc){
 	this->Start();
 }
 
 void TMC4671::TMC_ExternalEncoderUpdateThread::Run(){
 	while(true){
 		this->WaitForNotification();
+		if(tmc->isEmergencyActive()){
+			tmc->baseTorqueCmd.store(0, std::memory_order_relaxed);
+			continue;
+		}
 		// Re-verify PhiE source before writing 0x1C so calibration open-loop/fixed phase is never overwritten.
-		if(tmc->usingExternalEncoder() && tmc->externalEncoderAllowed() && tmc->conf.motconf.phiEsource == PhiE::extEncoder && !tmc->spiPort.isTaken()){
-			tmc->writeRegAsync(0x1C, (tmc->getPhiEfromExternalEncoder())); // Write phiE_ext
+		if(tmc->usingExternalEncoder() && tmc->externalEncoderAllowed() && tmc->conf.motconf.phiEsource == PhiE::extEncoder){
+			if(!tmc->spiPort.isTaken()){
+				tmc->writeRegAsync(0x1C, (tmc->getPhiEfromExternalEncoder())); // Write phiE_ext
+			}
+			if(tmc->motorReady() && tmc->motorEnabledRequested && !tmc->isEmergencyActive() && !tmc->isCalibrationInProgress()){
+				int16_t cmd = tmc->baseTorqueCmd.load(std::memory_order_relaxed);
+				tmc->applyTorqueWithAnticogging(cmd, true);
+			}
 		}
 	}
 }
