@@ -425,10 +425,10 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 
 	float kv_discrete_limit = (enc.dt_decimated > 0.00005f) ? (0.35f * J_turns / enc.dt_decimated) : 50000.0f;
 	float kp_max = (enc.dt_decimated > 0.00005f) ? std::min<float>(1500000.0f, 0.25f * J_turns / (enc.dt_decimated * enc.dt_decimated)) : 1500000.0f;
-	float ki_max = std::min<float>(5000000.0f, kp_max * 10.0f);
+	float ki_max = std::min<float>(500000.0f, kp_max * 2.5f);
 	sysid.ctrl.Kp = clip<float, float>(1.6f * wn * wn * J_turns * enc.resolution_penalty, 250.0f, std::max<float>(250.0f, kp_max));
 	sysid.ctrl.Kv = clip<float, float>((2.2f * wn * J_turns - B_turns) * enc.resolution_penalty, 0.0f, kv_discrete_limit);
-	sysid.ctrl.Ki = clip<float, float>(0.35f * wn * wn * wn * J_turns * enc.resolution_penalty * enc.resolution_penalty, 10.0f, std::max<float>(10.0f, ki_max));
+	sysid.ctrl.Ki = clip<float, float>(0.15f * wn * wn * wn * J_turns * enc.resolution_penalty * enc.resolution_penalty, 10.0f, std::max<float>(10.0f, ki_max));
 	sysid.ctrl.int_limit = sysid.max_test_torque * 0.6f;
 
 	float fc_vel = 3.0f * f_bw;
@@ -895,9 +895,11 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 	float previousResidualError = 0.0f;
 	float optimalScaleFound = 0.0f;
 	float lowestAbsoluteError = 9999999.0f;
-	sysid.ctrl.reset(scale_target_vel);
 
 	for (int iter = 0; iter < 8 && !isEstopActive() && tmc.hasPower(); iter++) {
+		if (iter > 0 && !safeDelay(150)) { *err = "Abort: Emergency stop engaged"; return false; }
+		actual_pos_f = tmc.getAbsolutePosition();
+
 		if (iter == 0) {
 			currentTestScale = 0.0f;
 			scaleZero = currentTestScale;
@@ -925,12 +927,13 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 		uint32_t samples = 0;
 		uint32_t next_tick = micros();
 		uint32_t iter_start_tick = HAL_GetTick();
-		uint32_t iter_timeout = (uint32_t)((segment_target * 60000.0f) / enc.calib_rpm) + 3000;
+		uint32_t iter_timeout = (uint32_t)((segment_target * 60000.0f) / enc.calib_rpm) + 3500;
 		uint32_t dec_cnt = 0;
 		float iq_cmd = 0.0f, prev_iq_cmd = 0.0f, iq_mag_raw = 0.0f;
 		float scale_prev_pos = actual_pos_f;
 		float scale_prev_vel = scale_target_vel;
 
+		sysid.ctrl.reset(scale_target_vel);
 		tmc.startCalibTimers(TIM_TMC_ARR);
 		while (segment_dist < segment_target && (HAL_GetTick() - iter_start_tick) < iter_timeout && !isEstopActive() && tmc.hasPower()) {
 			next_tick += enc.base_period_us;
@@ -966,7 +969,7 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 			}
 			dec_cnt++;
 
-			if (HAL_GetTick() - iter_start_tick > 200) {
+			if (HAL_GetTick() - iter_start_tick > 450) {
 				float s, c;
 				arm_sin_cos_f32(filt_pos_f * 360.0f * tmc.cogging_harmonics[main_h].order, &s, &c);
 				acc_re += iq_mag_raw * c;
