@@ -1995,11 +1995,10 @@ void TMC4671::applyTorqueWithAnticogging(int16_t power, bool highRate4kHz){
 		// 2. Bounded RL/PI asymptotic speed factor S(w) = |w| / (|w| + w_c) in [0.0 .. 1.0] computed ONCE outside loop
 		float speed_factor = abs_vel / (abs_vel + COGGING_RIPPLE_CORNER_VEL);
 
-		// 3. Predictive phase-lead factored OUTSIDE the harmonic loop (0 extra trig cost inside loop)
-		// Automatically applies delta_phi_k = 2*PI * k * w * tau_lead to every harmonic order k
+		// 3. Predictive phase-lead pre-factor with per-harmonic ±1.0 rad cap (<90 deg) to prevent over-phasing
 		float eff_lead_time = clip<float, float>(this->cogging_phase_lead_time, 0.0f, 0.0015f);
-		float pred_pos_f = pos_f + (turn_vel_filtered * eff_lead_time);
-		float angle_rad = pred_pos_f * (2.0f * PI);
+		float base_angle_rad = pos_f * (2.0f * PI);
+		float lead_rad_per_order = (2.0f * PI) * turn_vel_filtered * eff_lead_time;
 
 		// 4. Fourier synthesis with speed-dependent ripple modulation and ZOH anti-aliasing roll-off
 		const float aa_start_hz = highRate4kHz ? 600.0f : 200.0f;
@@ -2019,7 +2018,8 @@ void TMC4671::applyTorqueWithAnticogging(int16_t power, bool highRate4kHz){
 					if (harm_freq_hz > aa_start_hz) {
 						dyn_amp *= (aa_end_hz - harm_freq_hz) * aa_inv_span;
 					}
-					compensation += dyn_amp * arm_sin_f32(angle_rad * (float)order + cogging_harmonics[i].phase);
+					float harm_lead_rad = clip<float, float>(lead_rad_per_order * (float)order, -1.0f, 1.0f);
+					compensation += dyn_amp * arm_sin_f32(base_angle_rad * (float)order + harm_lead_rad + cogging_harmonics[i].phase);
 				}
 			}
 		}
