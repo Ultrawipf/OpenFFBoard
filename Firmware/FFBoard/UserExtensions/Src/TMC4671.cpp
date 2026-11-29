@@ -469,13 +469,17 @@ float TMC4671::getTemp(){
  */
 bool TMC4671::checkAdc(){
 	setFluxTorque(0, 0);
-	int32_t total = 0;
-	for(uint8_t i = 0;i<50;i++){
+	int32_t totalTorque = 0;
+	int32_t totalFlux = 0;
+	for(uint8_t i = 0; i < 50; i++){
 		std::pair<int32_t,int32_t> ft = getActualTorqueFlux();
-		total += (ft.first+ft.second);
+		totalTorque += ft.first;
+		totalFlux += ft.second;
 		Delay(2);
 	}
-	return(abs(total / 50) < 100); // Check if average has a low bias
+	int32_t avgTorque = abs(totalTorque / 50);
+	int32_t avgFlux = abs(totalFlux / 50);
+	return (avgTorque < 25 && avgFlux < 25); // Reject signed Id/Iq cancellation and enforce tight zero-current bias
 }
 
 bool TMC4671::initializeWithPower(){
