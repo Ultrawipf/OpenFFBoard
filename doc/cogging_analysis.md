@@ -26,7 +26,7 @@ At the nominal slow calibration speed (**3.0 RPM** = 20 s/rev), a light rotor st
 
 ## 2. Process Overview
 
-The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`TMC4671_cogging.h` / `TMC4671_cogging.cpp`) and uses a **Continuous Multi-Speed Discrete Fourier Transform (DFT)** integration. It eliminates lookup tables and large time-domain buffers, making it memory-safe for all supported microcontrollers (F407 and F411). The design follows a **"Thorough Calibration / Ultra-Fast Real-Time Execution"** philosophy: all heavy system identification, multi-speed regression, and phase-lead extraction occur offline during calibration so that `TMC4671::turn()` executes deterministically with minimal CPU cost.
+The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`TMC4671_cogging.h` / `TMC4671_cogging.cpp`) and uses a **Continuous Multi-Speed Discrete Fourier Transform (DFT)** integration. It eliminates lookup tables and large time-domain buffers, making it memory-safe for all supported microcontrollers (F407 and F411). The design follows a **"Thorough Calibration / Ultra-Fast Real-Time Execution"** philosophy: all heavy system identification, multi-speed regression, and phase-lead extraction occur offline during calibration so that real-time harmonic feedforward (`applyTorqueWithAnticogging()`, executed at **4 kHz** inside `TMC_ExternalEncoderUpdateThread` when an external encoder is active, or directly in `TMC4671::turn()` as fallback) runs deterministically with minimal CPU cost *(fix `ac4c2f9a`)*.
 
 1.  **Step 1 — True Physical Encoder Identification & Dynamic Decimation**:
     *   Audits the **true physical encoder resolution** (`abnconf.cpr` for internal ABN, ADC-interpolated `clip(aencconf.cpr, 1, 16) * 4096` for SinCos/UVW, or `drvEncoder->getCpr()` for external encoders) rather than the TMC4671's internal 16-bit `0x10000` (65536) scaling register.
@@ -36,16 +36,17 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
     *   Applies a smooth discrete phase-margin stiffness penalty: $\text{resolution\_penalty} = \text{clip}(1 / \sqrt{\text{enc\_decimation\_ratio}},\ 0.25,\ 1.0)$.
 
 2.  **Step 2 — Physical System Identification (SysID) & Cascade Controller Tuning**:
-    *   **Step 2.1 — Fine Static Friction (Breakout)**: Ramps torque from `clip(0.05 * bangInitPower, 50, 250)` in fine `+50 count` increments (below 500) to avoid jolting small low-inertia motors.
+    *   **Step 2.1 — Fine Static Friction (Breakout)** *(fix `181ede54`)*: Ramps torque from `clip(0.01 * bangInitPower, 30, 60)` (fallback `50`) in fine `+25 count` increments below 250 (`+50` below 500, `+100` above) so low-friction direct-drive motors do not immediately break loose at the first step.
     *   **Step 2.2 — Two-Speed Friction Separation ($T_C$ vs $B_{phys}$) on the Identical 90° Sector**: Measures mean steady-state torque at **15 RPM** and **45 RPM** while traversing the **exact same 0.25-turn angular sector** $[\theta_{start} + 0.05,\ \theta_{start} + 0.30]$. Because both passes integrate over the exact same physical angle, local cogging and asymmetric steering wheel gravitational imbalance cancel out identically in the difference:
         $$B_{phys} = \text{clip}\left(\frac{\bar{T}_{45} - \bar{T}_{15}}{\omega_{45} - \omega_{15}},\ 0,\ 1000\right), \qquad T_C = \bar{T}_{15} - B_{phys} \cdot \omega_{15}$$
-    *   **Step 2.3 — Dual-Direction Mechanical Inertia ($J_{phys}$)**: Applies a strong torque pulse ($2.2 \times T_{breakout}$, capped at $0.75 \cdot T_{max}$) in both `+1` and `-1` directions (max 120 ms, early-exit at 0.20 turns to prevent Back-EMF saturation on light rotors). Averaging `+1` and `-1` cancels the local cogging tooth slope, and subtracting $T_C$ isolates the net accelerating torque:
+    *   **Step 2.3 — Dual-Direction Mechanical Inertia ($J_{phys}$)** *(fix `181ede54`)*: Applies a strong torque pulse (`clip(3.5 * T_breakout, min(T_C + 700, 0.75 * T_max), 0.75 * T_max)`) in both `+1` and `-1` directions (max 120 ms, early-exit at 0.20 turns to prevent Back-EMF saturation on light rotors). The larger margin above $T_C$ reduces sensitivity to Coulomb friction or cogging slope bias, averaging `+1` and `-1` cancels local tooth slope, and subtracting $T_C$ isolates the net accelerating torque:
         $$J_{phys} = \frac{(T_{pulse} - T_C) \cdot \Delta t^2}{2 \cdot \Delta \theta_{rad}}$$
-    *   **Step 2.4 — Cascade Pole Placement ($K_p, K_v, K_i$) & Conditional Anti-Windup**:
+    *   **Step 2.4 — Cascade Pole Placement ($K_p, K_v, K_i$) & Conditional Anti-Windup** *(fix `181ede54`)*:
         Using homogeneous turn units ($J_{turns} = 2\pi J_{phys}$, $B_{turns} = 2\pi B_{phys}$) and inertia-scaled bandwidth $f_{bw} = \text{clip}(16.5 - 0.0047 \cdot J,\ 6.0,\ 15.0)\text{ Hz}$ ($\omega_n = 2\pi f_{bw}$):
-        *   $K_p = \text{clip}(1.6 \cdot \omega_n^2 \cdot J_{turns} \cdot \text{pen},\ 250,\ 250000)$
+        *   $K_{p,\max} = \min(1.5 \times 10^6,\; 0.25 \cdot J_{turns} / \Delta t_{dec}^2)$, $K_{i,\max} = \min(5.0 \times 10^6,\; 10 \cdot K_{p,\max})$
+        *   $K_p = \text{clip}(1.6 \cdot \omega_n^2 \cdot J_{turns} \cdot \text{pen},\ 250,\ \max(250, K_{p,\max}))$ *(discrete-stability bounded; avoids artificial 250k saturation on high-inertia servos)*
         *   $K_v = \text{clip}((2.2 \cdot \omega_n \cdot J_{turns} - B_{turns}) \cdot \text{pen},\ 0,\ 0.35 \cdot J_{turns} / \Delta t_{dec})$ *(active velocity damping, capped at the discrete Nyquist stability limit with EMA-filtered velocity at $3 f_{bw}$)*
-        *   $K_i = \text{clip}(0.35 \cdot \omega_n^3 \cdot J_{turns} \cdot \text{pen}^2,\ 10,\ 200000)$ *(continuous integral gain multiplied by $\Delta t_{dec}$, invariant to timer rate or decimation, with conditional anti-windup clamping)*
+        *   $K_i = \text{clip}(0.35 \cdot \omega_n^3 \cdot J_{turns} \cdot \text{pen}^2,\ 10,\ \max(10, K_{i,\max}))$ *(continuous integral gain multiplied by $\Delta t_{dec}$, invariant to timer rate or decimation, with conditional anti-windup clamping)*
     *   **Manual PID Override**: If either `coggingSpeedP` or `coggingSpeedI` is non-zero, SysID is bypassed and manual gains are injected.
     *   **Step 2.5 — Stability Validation Rotation**: A 2.5s tracking check at `calib_rpm` clocked at the unified `TIM_TMC_ARR` frequency. Aborts cleanly if tracking error exceeds `5.0°`.
 
@@ -58,7 +59,7 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
         *   By the chain rule, angular acceleration as a function of spatial angle $\theta$ is $\alpha(\theta) = \frac{d\omega}{dt} = \omega \frac{d\omega}{d\theta} = \frac{1}{2}\frac{d(\omega^2)}{d\theta}$.
         *   Because $\alpha(\theta)$ depends on $\omega^2$, it is an **even function of velocity**: it has the **exact same spatial sign in both Forward and Backward passes** (unlike friction, which is odd and cancels in FWD+BWD). Thus, adding FWD and BWD *doubles* inertial artifacts instead of canceling them.
         *   Subtracting $J_{phys} \cdot \alpha$ in real time reconstructs 100% of the pure magnetic torque $-T_{cog}(\theta) = I_{q,cmd} - J_{phys}\alpha - T_{friction}$, even for high-order harmonics beyond the speed controller's bandwidth (and up to 95% of the ripple signal during high-speed passes!).
-        *   **Symmetric Causal Alignment**: To avoid asymmetric phase shift between `iq_cmd` and `iq_inertia`, `iq_cmd` is half-step delayed (`0.5f * (iq_cmd + prev_iq_cmd)`) to align with the centered acceleration derivative, and a **single shared EMA filter** (~150 Hz) is applied to the combined signal `iq_mag_raw = 0.5*(iq_cmd + prev_iq_cmd) - iq_inertia`.
+        *   **Strict Causal Alignment & Unfiltered DFT (`iq_mag_raw`)** *(fix `1f0d0048`)*: Because backward-differenced acceleration $(v[n] - v[n-1]) / \Delta t$ is centered at sample $n - 1$, the causal magnetic torque is computed directly as `iq_mag_raw = prev_iq_cmd - iq_inertia` and accumulated **unfiltered** into the DFT. The previous 150–180 Hz DFT EMA filters (`iq_ema_alpha`, `tier_ema_alpha`, `scale_ema_alpha`) were removed because the DFT itself inherently rejects out-of-band high-frequency noise, whereas an EMA introduced severe attenuation (-5.3% on H36 and -30% on H108 at 90 RPM) and ~0.85 ms of artificial phase lag; only `sysid.ctrl.vel_alpha` is retained inside the cascade velocity loop.
     *   **Adaptive Harmonic Selection**: Selects the top 20 peaks for orders $k \ge k_{min}$ where $k_{min} = \text{clip}(\text{pole\_pairs},\ 4,\ 11)$, ignoring H1/H2 wheel gravitational imbalance while supporting low-pole-count motors.
 
 4.  **Step 4.2 — Multi-Speed Ripple Profiling (Tiers 1, 2, 3: 12 RPM, 36 RPM, up to 90 RPM)**:
@@ -67,13 +68,14 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
         *   Measuring only two close speeds (e.g., 3 and 18 RPM) and linearly extrapolating to 300 RPM would amplify noise by $\sim 20\times$ and diverge past the inductive plateau.
     *   **Geometrically Spaced 4-Tier Profiling (Zero Net Unwinding)**:
         *   Performs 1.0 rev FWD + 1.0 rev BWD (returning to 0.0 net turns at each tier, taking only ~17 s total) at **12 RPM**, **36 RPM**, and **$\min(90\text{ RPM},\ 24000 / k_{max})$** (Nyquist-safe cap for high-pole steppers).
-        *   Computes a targeted 20-harmonic DFT on `iq_mag_filt` at each tier and performs a **least-squares regression** onto the bounded RL/PI asymptotic model $S(\omega) = \frac{|\omega|}{|\omega| + \omega_c}$ ($\omega_c = 0.6\text{ turns/s} = 36\text{ RPM}$):
+        *   Computes a targeted 20-harmonic DFT directly on unfiltered `iq_mag_raw` *(fix `1f0d0048`)* at each tier and performs a **least-squares regression** onto the bounded RL/PI asymptotic model $S(\omega) = \frac{|\omega|}{|\omega| + \omega_c}$ ($\omega_c = 0.6\text{ turns/s} = 36\text{ RPM}$):
             $$\Delta A_{i,\max} = \frac{\sum_{m=1}^{3} S_m \cdot (A_i(\omega_m) - A_{i,0})}{\sum_{m=1}^{3} S_m^2}$$
         *   Stores $\Delta A_{i,\max}$ in `int16_t speed_delta` inside the existing 2-byte tail padding of `struct Harmonic` (keeping `sizeof(Harmonic) == 12` bytes and `COGGING_TABLE_SIZE == 240` bytes unchanged!).
-        *   Directly extracts the real motor+driver **phase-lead latency** $\tau_{lead}$ (`cogging_phase_lead_time`, clamped to `[0.2 ms, 3.0 ms]`) from the FWD/BWD phase difference on the main harmonic at Tiers 2 & 3 *(kept in RAM; defaults to `0.8 ms` on reboot, while `speed_delta` is persisted in Flash)*.
+        *   Directly extracts the real motor+driver **phase-lead latency** $\tau_{lead}$ (`cogging_phase_lead_time`, clamped to **`[0.1 ms, 1.5 ms]`** with the hardcoded `+0.5 ms` 1 kHz ZOH offset removed, *fix `53cd9159`*) from the FWD/BWD phase difference on the main harmonic at Tiers 2 & 3 to prevent $>90^\circ$ over-phasing and amplification of high-order harmonics such as H108 *(kept in RAM; defaults to `0.8 ms` on reboot, while `speed_delta` is persisted in Flash)*.
 
-5.  **Step 4.5 — Scale Calibration (Hybrid Secant + Gradient Descent at `TIM_TMC_ARR`)**:
-    *   Runs at the same unified `TIM_TMC_ARR` frequency as Tier 0, evaluates harmonic synthesis and residual DFT projection on **`getFilteredPosition()`** *(fix `f7709946`)* (matching the exact phase origin of Tier 0 DFT and `TMC4671::turn()`), and computes the residual dot product on the causal inertia-subtracted torque `iq_mag_filt` (preventing scale bias from rotor inertia), with exact integer-period segments to prevent spectral leakage and an absolute-best safeguard.
+5.  **Step 4.5 — Scale Calibration (Hybrid Secant + Gradient Descent at `TIM_TMC_ARR`) & Flash Persistence**:
+    *   Runs at the same unified `TIM_TMC_ARR` frequency as Tier 0, evaluates harmonic synthesis and residual DFT projection on **`getFilteredPosition()`** *(fix `f7709946`)* (matching the exact phase origin of Tier 0 DFT and real-time feedforward), and computes the residual dot product on the unfiltered causal inertia-subtracted torque `iq_mag_raw` *(fix `1f0d0048`)*, with exact integer-period segments to prevent spectral leakage and an absolute-best safeguard.
+    *   **Post-Scale Flash Persistence** *(fix `40f7c076`)*: `tmc.saveCoggingTable()` is executed **after** `calibrateScale()` completes and writes the 20-harmonic table (`Flash_WriteCoggingTable`) **plus** `flashAddrs.coggingEnable` and `flashAddrs.coggingScale`, ensuring the optimal calibrated scale and enabled state survive reboots.
 
 6.  **Step 5 — Post-Acquisition Homing & Direct Safe Exit**:
     *   Uses the full tuned cascade controller at `TIM_TMC_ARR` to unwind back to `0.0` (with dynamic timeout, *fix `e3ae51b4`*).
@@ -87,6 +89,7 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
 *   **DFT Accumulators**: Separate FWD/BWD 128-float pairs (`iq_acc_cos/sin`, `iq_fwd_cos/sin`, plus optional `id_acc_cos/sin`).
 *   **Peak Heap RAM**: ~3 KB on the FreeRTOS heap during calibration, freed unconditionally in `cleanup:`.
 *   **TMC Thread Stack Usage**: **1,016 bytes** worst-case static call chain (`Run()` → `handleStateCoggingCalibration()` → `TMC4671CoggingCalibrator::run()` [352 B] → `profileMultiSpeedRipple()` [640 B], verified via `-fstack-usage` in `TMC4671.su` and `TMC4671_cogging.su`), safely within `TMC_THREAD_MEM` (4096 bytes).
+*   **4 kHz Feedforward Thread Stack (`TMCENC`)** *(fix `ac4c2f9a`)*: Increased from `80` words (320 B) to **`320` words (1,280 B)** at priority `33` to safely accommodate Cortex-M4F FPU context saves, 20-harmonic trigonometric synthesis, and SPI DMA dispatch.
 *   **Permanent Flash / RAM**: Exactly **240 bytes** (`20 * 12 bytes`, `static_assert(sizeof(Harmonic) == 12)`). Legacy flash tables are automatically sanitized in `restoreFlash()` against NaN/Inf and out-of-range padding bytes.
 *   **Compatibility**: Verified across **F407VG**, **F407VG_DISCO**, and **F411RE**.
 
@@ -105,14 +108,14 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
 | Phase | Sub-Step | Duration | Control Strategy | Goal |
 | :--- | :--- | :--- | :--- | :--- |
 | **1. Encoder ID** | True CPR Audit | Instant | Mathematical Decimation ($\ge 4\text{ ticks/step}$) | Determine physical CPR (`abnconf.cpr`, SinCos interp, or ext) and `enc_decimation_ratio` |
-| **2. SysID** | 2.1 Breakout | Variable | Fine torque ramp (`+50` / `+100`) | Measure static friction threshold |
+| **2. SysID** | 2.1 Breakout | Variable | Fine torque ramp (`30..60` start, `+25` / `+50` / `+100`) | Measure static friction threshold without premature breakaway |
 | | 2.2 Two-Speed Friction | ~3.5s | 15 RPM & 45 RPM on identical 90° sector | Separate Coulomb $T_C$ from Viscous $B_{phys}$ without cogging/imbalance bias |
-| | 2.3 Dual-Dir Inertia | ~1.0s | $+1/-1$ pulses ($120\text{ ms}$ or $0.20\text{ tr}$) | Measure true $J_{phys}$ from net torque $(T_{pulse} - T_C)$ |
-| | 2.4 Cascade Tuning | Instant | Pole Placement ($K_p, K_v, K_i$) + Anti-Windup | Guarantee stability on both heavy servos and light small motors |
+| | 2.3 Dual-Dir Inertia | ~1.0s | $+1/-1$ pulses ($T_C + 700$ min margin, $120\text{ ms}$ or $0.20\text{ tr}$) | Measure true $J_{phys}$ from net torque $(T_{pulse} - T_C)$ |
+| | 2.4 Cascade Tuning | Instant | Pole Placement ($K_p, K_v, K_i$) + Discrete Caps + Anti-Windup | Guarantee stability on both heavy servos and light small motors |
 | | 2.5 Validation | 2500ms | Cascade Control @ `TIM_TMC_ARR` | Verify tracking error $\le 5.0^\circ$ |
-| **3. Tier 0 DFT** | Static Cogging | ~42s | FWD + BWD (1.0 rev each) @ 3.0 RPM | Capture 128-harmonic static cogging with separated FWD/BWD & causal inertia |
-| **4.2 Ripple Profile** | Tiers 1, 2, 3 | ~17s | FWD + BWD (1.0 rev each) @ 12, 36, 90 RPM | Least-squares fit of asymptotic `speed_delta` and `cogging_phase_lead_time` |
-| **4.5 Scaling** | Secant + Gradient | ~15s | Cascade Control @ `TIM_TMC_ARR` (8 iters) | Refine `cogging_scale` on causal residual `iq_mag_filt` |
+| **3. Tier 0 DFT** | Static Cogging | ~42s | FWD + BWD (1.0 rev each) @ 3.0 RPM | Capture 128-harmonic static cogging with separated FWD/BWD & unfiltered causal inertia (`iq_mag_raw`) |
+| **4.2 Ripple Profile** | Tiers 1, 2, 3 | ~17s | FWD + BWD (1.0 rev each) @ 12, 36, 90 RPM | Least-squares fit of asymptotic `speed_delta` and `cogging_phase_lead_time` (`0.1..1.5 ms`) |
+| **4.5 Scaling & Save** | Secant + Gradient | ~15s | Cascade Control @ `TIM_TMC_ARR` (8 iters) | Refine `cogging_scale` on causal residual `iq_mag_raw`, then persist table + `coggingEnable` + `coggingScale` to Flash |
 | **5. Return** | Centering & Exit | Variable | Cascade Ramp to `0.0` $\rightarrow$ Direct `Running`/`Shutdown` | Unwind to center and resume without re-running `EncoderInit` |
 
 ---
@@ -130,16 +133,23 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
 
 ---
 
-## 6. Real-Time Compensation Formula (`TMC4671::turn()`)
+## 6. Real-Time Compensation Architecture (`TMC4671::turn()` & 4 kHz `TMCENC` Thread)
 
-Implemented in `turn()` for ultra-fast deterministic execution (zero extra SPI reads, zero dynamic allocation, phase-lead and speed factor hoisted outside the 20-harmonic loop):
+### Decoupled 4 kHz Execution & Single-Thread SPI Serialization *(fix `ac4c2f9a`)*
+When an external encoder is active (`isExtEncTorqueLoopActive()`), real-time anticogging synthesis is decoupled from the 1 kHz `Axis::updateDriveTorque()` loop and executed at **4 kHz** inside `TMC_ExternalEncoderUpdateThread` (`TMCENC`, FreeRTOS priority `33`, `320`-word stack, woken by `TIM_TMC`):
+* **`TMC4671::turn(int16_t power)`**: Performs zero SPI traffic and zero trigonometric math when the 4 kHz loop is active; it atomically stores the latest game torque command in lock-free `std::atomic<int16_t> baseTorqueCmd` (forcing `0` immediately on E-stop or unready states). For internal encoders where `extEncUpdater` is inactive, `turn()` falls back directly to `applyTorqueWithAnticogging(power, false)` at the 1 kHz Axis rate.
+* **Pipelined SPI + FPU Execution**: On each `TIM_TMC` notification, `TMCENC` verifies E-stop priority, dispatches `PHI_E_EXT` (`0x1C`) via `writeRegAsync()`, evaluates the 20-harmonic feedforward (`applyTorqueWithAnticogging(cmd, true)`) in parallel with the SPI DMA transfer, and sends the combined flux/torque setpoint (`0x64`) via `setFluxTorque()` — keeping all real-time SPI writes serialized on a single high-priority thread with zero computation or SPI in the ISR.
+* **E-Stop & Zero-Torque Priority**: `baseTorqueCmd` is immediately zeroed in `emergencyStop(false)` (ISR-safe), `disablePowerStage()`, `turn()`, and `TMC_ExternalEncoderUpdateThread::Run()`; `applyTorqueWithAnticogging()` and `setFluxTorque()` enforce `isEmergencyActive()` and `clampTorqueFlux()` at every step.
 
-1. **Instantaneous Speed Estimation**: Filtered wrapped difference of `pos_f` over `dt_us = micros() - last_turn_us` (guarded by `50 < dt_us < 50000`).
+### Real-Time Compensation Formula (`applyTorqueWithAnticogging()`)
+Implemented for ultra-fast deterministic execution (zero extra SPI reads, zero dynamic allocation, phase-lead and speed factor hoisted outside the 20-harmonic loop):
+
+1. **Instantaneous Speed Estimation**: Filtered wrapped difference of `pos_f` over `dt_us = micros() - last_turn_us` (guarded by `50 < dt_us < 50000`), using rate-adapted velocity EMA `vel_alpha = 0.075` at 4 kHz (`0.25` at 1 kHz fallback, preserving ~48–50 Hz velocity cutoff).
 2. **Bounded RL/PI Asymptotic Speed Factor** *(computed once outside loop)*:
    $$S(\omega) = \frac{|\omega|}{|\omega| + \omega_c} \in [0, 1]$$
-3. **Predictive Phase-Lead** *(factored once outside loop — automatically applies $\Delta\phi_k = 2\pi k \omega \tau_{lead}$ to every harmonic $k$ at zero extra trigonometric cost)*:
+3. **Predictive Phase-Lead** *(factored once outside loop — automatically applies $\Delta\phi_k = 2\pi k \omega \tau_{lead}$ to every harmonic $k$ at zero extra trigonometric cost, with $\tau_{lead}$ clamped to `[0.0, 1.5 ms]`)*:
    $$\theta_{pred} = \theta + \omega \cdot \tau_{lead}$$
-4. **Fourier Synthesis with ZOH Anti-Aliasing Roll-off ($200\text{–}350\text{ Hz}$)**:
+4. **Fourier Synthesis with Rate-Adapted ZOH Anti-Aliasing Roll-off (`600–1000 Hz` @ 4 kHz / `200–350 Hz` @ 1 kHz fallback)**:
    $$T_{comp}(\theta, \omega) = \sum_{n=1}^{20} G_{ZOH}(Order_n, \omega) \cdot \text{clip}\left(A_n + \Delta A_{n,\max} \cdot S(\omega),\ 0,\; 3 A_n\right) \cdot \sin\left(2\pi \cdot Order_n \cdot \theta_{pred} + \Phi_n\right)$$
    $$T_{final} = T_{game\_dir} + \text{clip}\left( Scale \cdot T_{comp}(\theta, \omega),\ -T_{lim},\ +T_{lim} \right)$$
    * **`invertForce` Decoupling** *(fix `f7709946`)*: Axis-level `conf.invertForce` (used with `combineEncoder`) is applied *only* to the incoming game FFB torque (`T_game_dir = invertForce ? -power : power`), never to internal anticogging compensation or `applySafeTorque()`. Total motor torque is inverted only when commutating through a reversed external encoder (`encoderReversed && enctype == ext`).
@@ -154,7 +164,20 @@ Implemented in `turn()` for ultra-fast deterministic execution (zero extra SPI r
 *   **`enc_decimation_ratio`**: Computed dynamically from true physical CPR and `calib_rpm` to guarantee $\ge 4$ physical ticks per control/acceleration evaluation.
 *   **`resolution_penalty`**: `clip(1.0f / sqrtf(enc_decimation_ratio), 0.25f, 1.0f)` applied to cascade gains for discrete phase margin.
 *   **`coggingSpeedP` & `coggingSpeedI`**: Optional manual overrides (default `0.0f` enables full automatic SysID).
-*   **`cogging_phase_lead_time`**: Calibrated predictive phase-lead latency $\tau_{lead}$ in seconds (default `0.0008f`, bounded `[0.0002f, 0.0030f]`).
+*   **`cogging_phase_lead_time`**: Calibrated predictive phase-lead latency $\tau_{lead}$ in seconds (default `0.0008f`, bounded `[0.0001f, 0.0015f]`, *fix `53cd9159`*).
+
+### Compact Client Protocol (`tmc.<axis>.coggingTable`) *(fix `d8014120`)*
+*   **`GET` (`tmc.<axis>.coggingTable?`)**: Emits a single non-fragmented ASCII frame containing all active harmonics (up to 20, non-zero amplitude) and the predictive phase-lead time as signed/unsigned decimal integers:
+    ```text
+    lead_us:<lead_us>,harm:(<order>:<amp_x10>:<phase_mrad>:<speed_delta>,...)
+    ```
+    *   `lead_us`: `cogging_phase_lead_time` in microseconds ($\tau_{lead} = \text{lead\_us} \times 10^{-6}\text{ s}$).
+    *   `order`: Harmonic spatial order $k \in [1..127]$.
+    *   `amp_x10`: Static low-speed amplitude rounded to tenths of Iq ($A_0 = \text{amp\_x10} / 10.0$).
+    *   `phase_mrad`: Static magnetic phase in milliradians ($\phi_0 = \text{phase\_mrad} / 1000.0\text{ rad}$).
+    *   `speed_delta`: Signed asymptotic high-speed ripple delta $\Delta A_{\max}$ in Iq counts.
+    *   Empty table returns `lead_us:<lead_us>,harm:()`.
+*   **`SET` (`tmc.<axis>.coggingTable=0`)**: Clears all harmonics, disables anticogging, and persists the cleared state to Flash.
 
 ---
 
@@ -195,6 +218,12 @@ Implemented in `turn()` for ultra-fast deterministic execution (zero extra SPI r
 
 | Commit | Scope | Fixed Bugs / Hardening |
 | :--- | :--- | :--- |
+| `d8014120` | `TMC4671` | Replaced fragmented 128-slot `coggingTable` getter with compact single-frame integer format (`lead_us`, `order`, `amp_x10`, `phase_mrad`, `speed_delta`) with `std::isfinite` and range guards |
+| `ac4c2f9a` | `TMC4671` | Decoupled `turn()` via lock-free `std::atomic<int16_t> baseTorqueCmd` and moved 20-harmonic anticogging feedforward to 4 kHz `TMC_ExternalEncoderUpdateThread` (320-word stack, `vel_alpha=0.075`, `600..1000 Hz` ZOH roll-off, E-stop zeroing, internal-encoder fallback) |
+| `40f7c076` | `TMC4671`, `TMC4671_cogging` | Moved `saveCoggingTable()` after `calibrateScale()` and persisted `coggingEnable` + `coggingScale` inside `saveCoggingTable()` so optimal scale survives reboot |
+| `53cd9159` | `TMC4671_cogging` | Removed hardcoded `+0.5 ms` 1 kHz ZOH bias from `cogging_phase_lead_time` and tightened clamp to `[0.1 ms, 1.5 ms]` to prevent $>90^\circ$ over-phasing on high harmonics (e.g., H108) |
+| `181ede54` | `TMC4671_cogging` | Lowered SysID breakout start (`30..60 Iq`, `+25` fine step), increased inertia pulse torque margin (`T_C + 700`), and replaced hardcoded `Kp`/`Ki` ceilings with discrete-stability bounds |
+| `1f0d0048` | `TMC4671_cogging` | Removed parasitic 150–180 Hz DFT EMA filters (`iq_ema_alpha`, `tier_ema_alpha`, `scale_ema_alpha`) and aligned causal inertia subtraction to `prev_iq_cmd - iq_inertia` |
 | `ecfe72e9` | `TMC4671`, `TMC4671_cogging` | Inverted velocity sign in Tier 0 & multi-speed DFT passes, `isSetUp()` null deref, uninitialized `encofs` on blank flash, missing command guards during calibration/faults, unclamped `coggingScale` |
 | `f7709946` | `TMC4671`, `TMC4671_cogging` | `zeroenc` phase shift & >16-bit precision loss in `getFilteredPosition()`, 512-LUT `arm_sin_cos_f32` DFT drift (replaced with 24-bit FPU `sinf`/`cosf`), `invertForce` flipping anticogging sign, missing `TIM_TMC` pacing / 50 ms timeout / `ENABLE_IN` polling, missing `calibrateCogging` preconditions, unwanted `EncoderInit` on exit |
 | `cb541de9` | `Axis`, `TMC4671` | Boot-time external encoder fallback (`allowExternalEncoder`), premature `encoderAligned=true`, uninitialized Axis power limit on blank flash, endstop torque accumulation & missing fade-in re-arm during calibration, `checkEncoder` missing `bangInitEnc` on reversal |
