@@ -720,9 +720,10 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	if (main_h == -1 || !tmc.hasPower()) return true;
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
-	float tier3_rpm_cap = std::min<float>(90.0f, 24000.0f / (float)std::max<uint16_t>(1, max_order));
-	tier3_rpm_cap = std::max<float>(45.0f, tier3_rpm_cap);
-	const float tier_rpms[3] = {12.0f, 36.0f, tier3_rpm_cap};
+	float tier3_rpm_cap = std::min<float>(60.0f, 24000.0f / (float)std::max<uint16_t>(1, max_order));
+	tier3_rpm_cap = std::max<float>(36.0f, tier3_rpm_cap);
+	const float tier_rpms[3] = {12.0f, 30.0f, tier3_rpm_cap};
+	const float tier_revs[3] = {1.0f, 2.0f, 2.0f};
 	broadcastLog(0, "STEP 4.2/4: Multi-Speed Ripple Profiling (Tiers: %.0f, %.0f, %.0f RPM)...",
 		tier_rpms[0], tier_rpms[1], tier_rpms[2]);
 
@@ -753,8 +754,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 
 			sysid.ctrl.reset(signed_vel);
 			uint32_t t_start = HAL_GetTick();
-			uint32_t t_warmup = (t == 0) ? 700 : 400;
-			uint32_t t_timeout = (uint32_t)(120000.0f / cur_tier_rpm) + t_warmup + 1500;
+			uint32_t t_warmup = (t == 0) ? 700 : 600;
+			uint32_t t_timeout = (uint32_t)((tier_revs[t] * 120000.0f) / cur_tier_rpm) + t_warmup + 2000;
 			uint32_t next_tick = micros();
 			uint32_t dec_cnt = 0;
 			float iq_cmd = 0.0f;
@@ -762,7 +763,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			float iq_mag_raw = 0.0f;
 
 			tmc.startCalibTimers(TIM_TMC_ARR);
-			while (integrated_dist < 1.0f && (HAL_GetTick() - t_start) < t_timeout && !isEstopActive() && tmc.hasPower()) {
+			while (integrated_dist < tier_revs[t] && (HAL_GetTick() - t_start) < t_timeout && !isEstopActive() && tmc.hasPower()) {
 				next_tick += enc.base_period_us;
 				float step = signed_vel * tier_dt_sec;
 				target_pos_f += step;
@@ -786,7 +787,14 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 					iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
 					iq_mag_raw = prev_iq_cmd - iq_inertia;
-					tmc.applySafeTorque(iq_cmd);
+					float angle_rad = actual_pos_f * (2.0f * PI);
+					float compensation = 0.0f;
+					for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+						if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
+							compensation += tmc.cogging_harmonics[i].amplitude * arm_sin_f32(angle_rad * (float)tmc.cogging_harmonics[i].order + tmc.cogging_harmonics[i].phase);
+						}
+					}
+					tmc.applySafeTorque(clip<float, float>(iq_cmd + compensation, -sysid.max_test_torque, sysid.max_test_torque));
 				}
 				dec_cnt++;
 
@@ -814,11 +822,15 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 				float t_norm = 2.0f / (float)t_samples;
 				for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 					if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
-						float re_i = acc_c[i] * t_norm;
-						float im_i = acc_s[i] * t_norm;
-						tier_amps_dir[d][i] = sqrtf(re_i * re_i + im_i * im_i);
+						float re_res = acc_c[i] * t_norm;
+						float im_res = acc_s[i] * t_norm;
+						float base_a = tmc.cogging_harmonics[i].amplitude;
+						float base_p = tmc.cogging_harmonics[i].phase;
+						float re_tot = (base_a * sinf(base_p)) + re_res;
+						float im_tot = (base_a * cosf(base_p)) + im_res;
+						tier_amps_dir[d][i] = sqrtf(re_tot * re_tot + im_tot * im_tot);
 						if (i == (uint8_t)main_h) {
-							tier_phase_main[d] = atan2f(re_i, im_i);
+							tier_phase_main[d] = atan2f(re_tot, im_tot);
 						}
 					}
 				}
@@ -829,27 +841,31 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 
 		if (dir_ok[0] && dir_ok[1]) {
 			float s_val = cur_tier_vel / (cur_tier_vel + TMC4671::COGGING_RIPPLE_CORNER_VEL);
-			reg_den += s_val * s_val;
-			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
-				if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
-					float amp_tier = 0.5f * (tier_amps_dir[0][i] + tier_amps_dir[1][i]);
-					reg_num[i] += s_val * (amp_tier - tmc.cogging_harmonics[i].amplitude);
-				}
-			}
-			if (t >= 1) {
-				float dphi = tier_phase_main[1] - tier_phase_main[0];
-				while (dphi > PI) dphi -= 2.0f * PI;
-				while (dphi < -PI) dphi += 2.0f * PI;
-				float half_dphi = fabsf(0.5f * dphi);
-				float w_k_rad = 2.0f * PI * (float)tmc.cogging_harmonics[main_h].order * cur_tier_vel;
-				if (w_k_rad > 1.0f && half_dphi < 1.2f) {
-					tau_lead_sum += (half_dphi / w_k_rad);
-					tau_lead_cnt++;
-				}
-			}
 			float main_amp_tier = 0.5f * (tier_amps_dir[0][main_h] + tier_amps_dir[1][main_h]);
-			broadcastLog(0, "Tier %d (%.0f RPM, S=%.2f) -> H%u Amp: %.1f (base %.1f)",
-				t + 1, cur_tier_rpm, s_val, tmc.cogging_harmonics[main_h].order, main_amp_tier, tmc.cogging_harmonics[main_h].amplitude);
+			bool tier_outlier = (main_amp_tier > tmc.cogging_harmonics[main_h].amplitude * 1.8f);
+			if (!tier_outlier) {
+				reg_den += s_val * s_val;
+				for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+					if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
+						float amp_tier = 0.5f * (tier_amps_dir[0][i] + tier_amps_dir[1][i]);
+						reg_num[i] += s_val * (amp_tier - tmc.cogging_harmonics[i].amplitude);
+					}
+				}
+				if (t >= 1) {
+					float dphi = tier_phase_main[1] - tier_phase_main[0];
+					while (dphi > PI) dphi -= 2.0f * PI;
+					while (dphi < -PI) dphi += 2.0f * PI;
+					float half_dphi = fabsf(0.5f * dphi);
+					float w_k_rad = 2.0f * PI * (float)tmc.cogging_harmonics[main_h].order * cur_tier_vel;
+					if (w_k_rad > 1.0f && half_dphi < 1.2f) {
+						tau_lead_sum += (half_dphi / w_k_rad);
+						tau_lead_cnt++;
+					}
+				}
+			}
+			broadcastLog(0, "Tier %d (%.0f RPM, %.0f rev, S=%.2f) -> H%u Amp: %.1f (base %.1f)%s",
+				t + 1, cur_tier_rpm, tier_revs[t], s_val, tmc.cogging_harmonics[main_h].order, main_amp_tier, tmc.cogging_harmonics[main_h].amplitude,
+				tier_outlier ? " [IGNORED]" : "");
 		}
 	}
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
@@ -858,7 +874,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 			float base_a = tmc.cogging_harmonics[i].amplitude;
 			if (base_a > 0.0f) {
-				float delta_max = clip<float, float>(reg_num[i] / reg_den, -base_a * 0.8f, base_a * 2.0f);
+				float delta_max = clip<float, float>(reg_num[i] / reg_den, -base_a * 0.3f, base_a * 0.5f);
 				tmc.cogging_harmonics[i].speed_delta = (int16_t)clip<float, float>(delta_max, -15000.0f, 15000.0f);
 			}
 		}
