@@ -67,7 +67,7 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
         *   Because $\alpha(\theta)$ depends on $\omega^2$, it is an **even function of velocity**: it has the **exact same spatial sign in both Forward and Backward passes** (unlike friction, which is odd and cancels in FWD+BWD). Thus, adding FWD and BWD *doubles* inertial artifacts instead of canceling them.
         *   Subtracting $J_{phys} \cdot \alpha$ in real time reconstructs 100% of the pure magnetic torque $-T_{cog}(\theta) = I_{q,cmd} - J_{phys}\alpha - T_{friction}$, even for high-order harmonics beyond the speed controller's bandwidth (and up to 95% of the ripple signal during high-speed passes!). **This holds only if $J_{phys}$ and the sample alignment are exact**: with a relative inertia error $\varepsilon$, the estimate becomes $T_{cog}\,(1 + \varepsilon\,S(j2\pi k\omega))$, where $S$ is the loop sensitivity — negligible at Tier 0 but dominant above the loop bandwidth (see §11.1).
         *   **ZOH Alignment & Unfiltered DFT (`iq_mag_raw`)** *(fix `1f0d0048`, refined by `afc0c93`, action 4)*: for a zero-order-hold double integrator, the second difference $p[n] - 2p[n-1] + p[n-2]$ responds to $\frac{1}{2}(u[n-1] + u[n-2])$ (§11.1.2). The magnetic torque is therefore computed as `iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia`, and accumulated **unfiltered** into the DFT. Before `afc0c93` it used `prev_iq_cmd - iq_inertia`, which is half a sample early. The encoder read latency is **not** compensated yet (part of action 4 remains open, see §11.9 R4). The previous 150–180 Hz DFT EMA filters (`iq_ema_alpha`, `tier_ema_alpha`, `scale_ema_alpha`) were removed: the DFT already rejects out-of-band noise, whereas an EMA introduced severe attenuation (−5.3 % on H36 and −30 % on H108 at 90 RPM) and ~0.85 ms of artificial phase lag. Only `sysid.ctrl.vel_alpha` is retained, inside the cascade velocity loop.
-    *   **Adaptive Harmonic Selection**: Selects the top 20 peaks for orders $k \ge k_{min}$ where $k_{min} = \text{clip}(\text{pole\_pairs},\ 4,\ 11)$, ignoring H1/H2 wheel gravitational imbalance while supporting low-pole-count motors.
+    *   **Adaptive Harmonic Selection**: Selects the top 20 peaks for orders $k \ge k_{min}$ where $k_{min} = \text{clip}(\text{pole\_pairs},\ 4,\ 11)$, ignoring H1/H2 wheel gravitational imbalance while supporting low-pole-count motors. *Review of this bound and of the `main_h` choice: §11.11.3 (C6–C9).*
 
 4.  **Step 4.2 — Multi-Speed Ripple Profiling (Tiers 1, 2, 3: 12, 30 and 90 RPM)** *(fix `a5b07116`, redesigned by `38bd9ea`, `2700fd7`, `9b78d8d`, `ef3ae55`)*:
     *   **Physics of Speed-Dependent Torque Ripple (0..300 RPM)**:
@@ -276,7 +276,7 @@ Implemented for ultra-fast deterministic execution (zero extra SPI reads, zero d
 
 This section records the analysis of the Step 4.2 speed-dependent behaviour and of the cascade $K_i$ magnitude after commits `1f0d0048` → `29540001`. It is based on code review and on a field calibration log; the frequency figures use a simplified loop model and must be read as orders of magnitude, not as measurements.
 
-**Reading guide**: §11.0–§11.6 describe the code **as it was at `29540001`**, which is what the field log was recorded with. Step numbers there follow the old order (2.2 = friction, 2.3 = inertia). §11.7 is the action plan derived from that analysis, §11.8 its rationale, §11.9 the review of its implementation, and §11.10 the first hardware run after the §11.9 fixes. Where §11.9 corrects an §11.7 action, **§11.9 takes precedence**; where §11.10 corrects §11.9, **§11.10 takes precedence**.
+**Reading guide**: §11.0–§11.6 describe the code **as it was at `29540001`**, which is what the field log was recorded with. Step numbers there follow the old order (2.2 = friction, 2.3 = inertia). §11.7 is the action plan derived from that analysis, §11.8 its rationale, §11.9 the review of its implementation, §11.10 the first hardware run after the §11.9 fixes, and §11.11 the in-hand validation and the harmonic-selection review. Where §11.9 corrects an §11.7 action, **§11.9 takes precedence**; where §11.10 corrects §11.9, **§11.10 takes precedence**.
 
 ### 11.0 Reference Field Log (MiGe 130ST-M15015, external encoder 4,194,304 CPR, 4 kHz, decimation 1)
 
@@ -569,4 +569,61 @@ Same rig as §11.0: MiGe 130ST-M15015, external encoder 4,194,304 CPR, 4 kHz, de
 | C5 | F3 | Do not update $\tau_{lead}$ from a single tier: if fewer than two tiers contribute, keep the default (0.8 ms) and log "phase lead: low confidence". | `profileMultiSpeedRipple()` | Low |
 
 **Order**: C1 + C3 + C5 (local, diagnostic) → second hardware run → decide on F3 from the C3 logs → C2 → C4. C4 changes the identification and must be checked against §11.8 criterion 3. No speed model (`speed_delta`, action 9) should be enabled until F3 is understood.
+
+---
+
+### 11.11 In-Hand Validation of `ca1b3f0` and Harmonic Selection Review
+
+#### 11.11.1 In-Hand Result
+
+On the same rig, the wheel felt clearly smoother by hand than with every previous calibration. This is a subjective test, not a measurement. Anticogging was confirmed active on the board after the run (`cogging` = 1, A/B test with `cogging` = 0 / 1).
+
+This is consistent with the calibration log: the Tier 0 table cancels almost all of H36 (scale residual 15.83 → 0.05, scale 1.0029). The likely reason for the improvement over §11.0 is R9 (Tier 0 window on measured angle, FWD+BWD friction). F3 has no effect in operation, because `speed_delta` stays at 0 and $\tau_{lead}$ (0.80 ms) equals the default value.
+
+Read-back checks for future runs:
+
+| Command | Expected | Meaning |
+| :--- | :--- | :--- |
+| `cogging` | `1` | `cogging_enabled` set by `calibrateScale()` and saved to Flash |
+| `coggingScale` | ≈ `scale × 10000` | Scale saved to Flash |
+| `acttrq` (3rd field) | varies when the wheel is turned slowly | `last_anticogging_torque`, the compensation actually applied |
+
+If `acttrq` stays at 0 with `cogging` = 1, check `motorEnabledRequested` and that the driver state is `Running`.
+
+#### 11.11.2 Anticogging Isolation During Calibration (Verified in Code)
+
+The run-time anticogging cannot bias the calibration:
+
+*   **State guard**: during `calibrator.run()`, the state stays `CoggingCalibration` (`allowStateChange = false`), so `isCalibrationInProgress()` returns `true`. `applyTorqueWithAnticogging()` returns immediately in that state, the 4 kHz `TMCENC` loop does not call it, and `Axis` sends no FFB torque.
+*   **Table cleared**: `clearCoggingTable()` zeroes the harmonics and sets `cogging_enabled = false` before any measurement.
+*   **Direct torque path**: every calibration command goes through `applySafeTorque()` → `setFluxTorque(0, pwr)`, without anticogging.
+*   **Intentional feedforward only**: `profileMultiSpeedRipple()` (Tier 0 table, scale 1.0) and `calibrateScale()` (scale 0.0 / 1.0) add the table being built, computed locally, without phase lead, velocity filter or `speed_delta`.
+*   **Exit**: on success, `calibrateScale()` sets `cogging_enabled = true`. On abort, the table stays empty and `cogging_enabled = false` is already in Flash, so anticogging stays off until a new calibration succeeds.
+
+#### 11.11.3 Harmonic Selection Lower Bound ($k_{min}$)
+
+`extractHarmonics()` selects the top 20 orders with $k \ge k_{min} = \text{clip}(P, 4, 11)$. For the reference servo ($P = 4$), $k_{min} = 4$: H4 and H8 (electrical $1\times$ and $2\times$, ADC offset and phase gain mismatch) are already candidates, and only H1–H3 are excluded.
+
+| Order | Likely origin | Risk if compensated |
+| :--- | :--- | :--- |
+| H1 | Wheel gravitational imbalance, rotor eccentricity | Depends on the mounted wheel: wrong after a rim or hub change. **Keep excluded.** |
+| H2 | Rotor magnetic asymmetry, encoder eccentricity | Motor-related in principle, but usually small and may also come from the mounting |
+| H3 | Rare on this motor type | Usually negligible |
+
+Measurement is not the issue: the 1 rev FWD + 1 rev BWD window is integer-periodic for H1 and H2, so there is no spectral leakage. The issues are physical meaning and coupling with the rest of the pipeline:
+
+*   **`main_h` hijack**: `main_h` is the largest selected amplitude. If H1 or H2 (wheel imbalance) exceeds H36, then `profileMultiSpeedRipple()`, $\tau_{lead}$ and the `calibrateScale()` projection all run on a non-cogging harmonic, and the scale becomes wrong.
+*   **Configuration dependence**: the table is saved per motor, while an H1/H2 component from the wheel is only valid for the wheel mounted during calibration.
+*   **Inconsistent bound for high pole counts**: for $P = 50$ (hybrid steppers), $\text{clip}(P, 4, 11)$ gives 11, whereas the electrical ripple starts at H50. The bound only rejects the low orders H1–H3, so the $P$ dependence adds nothing. No effect on the reference servo.
+
+#### 11.11.4 Proposed Improvements
+
+| ID | Topic | Improvement | Location | Risk |
+| :--- | :--- | :--- | :--- | :--- |
+| C6 | §11.11.3 | Diagnostic log of the amplitudes H1–H7 (FWD/BWD complex average) in `extractHarmonics()`, next to the selected table. Today only H1 is reported, and only above 5000. | `extractHarmonics()` | Low, logs only |
+| C7 | §11.11.3 | Pick `main_h` among orders $k \ge 4$ only, independently of $k_{min}$, so the speed tiers, $\tau_{lead}$ and the scale projection always run on a cogging order. Required before C8. | `extractHarmonics()` | Low |
+| C8 | §11.11.3 | Only if C6 shows a stable H2 over two calibrations (with and without the wheel): lower the bound to $k_{min} = 2$ (H1 stays excluded). Otherwise keep $k_{min} = 4$. | `extractHarmonics()` | Medium: changes the table |
+| C9 | §11.11.3 | Replace $\text{clip}(P, 4, 11)$ with a constant $k_{min}$ (4, or 2 after C8), since the bound only serves to reject H1–H3. | `extractHarmonics()` | Low, no effect for $P \le 4$ |
+
+**Order**: C6 together with C1 + C3 + C5 (second hardware run) → C7 + C9 → C8 only if C6 justifies it. Until then, keep $k_{min} = 4$ on the reference servo: the in-hand result is already very good.
 

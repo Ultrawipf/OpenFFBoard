@@ -913,6 +913,10 @@ bool TMC4671CoggingCalibrator::extractHarmonics(const CoggingDftBuffers& buf, in
 	if (candidates[1].mag > 5000.0f) {
 		broadcastLog(0, "Warning: High motor eccentricity detected (H1=%.0f)", candidates[1].mag);
 	}
+	// C6: Diagnostic log of low-order amplitudes H1-H7 (FWD/BWD complex average)
+	broadcastLog(0, "Low-order amps: H1=%.1f H2=%.1f H3=%.1f H4=%.1f H5=%.1f H6=%.1f H7=%.1f",
+		candidates[1].mag, candidates[2].mag, candidates[3].mag, candidates[4].mag,
+		candidates[5].mag, candidates[6].mag, candidates[7].mag);
 
 	int k_min = clip<int, int>((int)tmc.conf.motconf.pole_pairs, 4, 11);
 	broadcastLog(0, "Selecting top %d harmonics (order >= %d, poles=%u)...", COGGING_HARMONICS_COUNT, k_min, tmc.conf.motconf.pole_pairs);
@@ -1143,6 +1147,30 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	}
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
+	// C1: Run outlier test BEFORE J_hat fit using sysid.J_phys so anomalous tiers cannot corrupt J_hat,
+	// the latency scan, the speed regression, or the phase-lead estimate.
+	bool tier_used[3] = {false, false, false};
+	for (int t = 0; t < 3; t++) {
+		if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+		float base_a = tmc.cogging_harmonics[main_h].amplitude;
+		float base_p = tmc.cogging_harmonics[main_h].phase;
+		float base_re = base_a * sinf(base_p);
+		float base_im = base_a * cosf(base_p);
+		float amp_dir[2] = {0.0f, 0.0f};
+		for (int d = 0; d < 2; d++) {
+			float re_tot = base_re + (U_c[t][d][main_h] - sysid.J_phys * A_c[t][d][main_h]);
+			float im_tot = base_im + (U_s[t][d][main_h] - sysid.J_phys * A_s[t][d][main_h]);
+			amp_dir[d] = sqrtf(re_tot * re_tot + im_tot * im_tot);
+		}
+		float main_amp_phys = 0.5f * (amp_dir[0] + amp_dir[1]);
+		if (main_amp_phys > base_a * 1.8f) {
+			broadcastLog(0, "Tier %d (%.0f RPM) excluded as outlier before J fit (H%u Amp_phys=%.1f > 1.8*%.1f)",
+				t + 1, tier_rpms[t], tmc.cogging_harmonics[main_h].order, main_amp_phys, base_a);
+		} else {
+			tier_used[t] = true;
+		}
+	}
+
 	// R2 + R4: Unbiased real self-consistent J_hat by mean-removing U and A across valid tiers per (d, k).
 	// Subtracting the mean eliminates the unknown speed-invariant residual R_{d,k} = T_cog - T_comp + friction.
 	float num_j = 0.0f, den_a2 = 0.0f, sum_u2 = 0.0f;
@@ -1152,7 +1180,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			float mean_uc = 0.0f, mean_us = 0.0f, mean_ac = 0.0f, mean_as = 0.0f;
 			int valid_t = 0;
 			for (int t = 0; t < 3; t++) {
-				if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+				if (!tier_used[t]) continue;
 				float cur_tier_vel = tier_rpms[t] / 60.0f;
 				if ((float)tmc.cogging_harmonics[i].order * cur_tier_vel > f_gate_hz) continue;
 				mean_uc += U_c[t][d][i];
@@ -1167,7 +1195,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			mean_ac *= inv_n; mean_as *= inv_n;
 
 			for (int t = 0; t < 3; t++) {
-				if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+				if (!tier_used[t]) continue;
 				float cur_tier_vel = tier_rpms[t] / 60.0f;
 				if ((float)tmc.cogging_harmonics[i].order * cur_tier_vel > f_gate_hz) continue;
 				float up_c = U_c[t][d][i] - mean_uc;
@@ -1206,7 +1234,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 						float mean_uc = 0.0f, mean_us = 0.0f, mean_ac = 0.0f, mean_as = 0.0f;
 						int valid_t = 0;
 						for (int t = 0; t < 3; t++) {
-							if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+							if (!tier_used[t]) continue;
 							float cur_tier_vel = tier_rpms[t] / 60.0f;
 							if ((float)tmc.cogging_harmonics[i].order * cur_tier_vel > f_gate_hz) continue;
 							mean_uc += U_c[t][d][i]; mean_us += U_s[t][d][i];
@@ -1218,7 +1246,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 						mean_uc *= inv_n; mean_us *= inv_n;
 						mean_ac *= inv_n; mean_as *= inv_n;
 						for (int t = 0; t < 3; t++) {
-							if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+							if (!tier_used[t]) continue;
 							float cur_tier_vel = tier_rpms[t] / 60.0f;
 							if ((float)tmc.cogging_harmonics[i].order * cur_tier_vel > f_gate_hz) continue;
 							float up_c = U_c[t][d][i] - mean_uc;
@@ -1261,6 +1289,9 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		float cur_tier_vel = cur_tier_rpm / 60.0f;
 		float tier_amps_dir[2][COGGING_HARMONICS_COUNT];
 		float tier_phase_main[2] = {0.0f, 0.0f};
+		float main_u_mag[2] = {0.0f, 0.0f};
+		float main_ja_mag[2] = {0.0f, 0.0f};
+		float main_res_mag[2] = {0.0f, 0.0f};
 		memset(tier_amps_dir, 0, sizeof(tier_amps_dir));
 
 		for (int d = 0; d < 2; d++) {
@@ -1275,6 +1306,9 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 				tier_amps_dir[d][i] = sqrtf(re_tot * re_tot + im_tot * im_tot);
 				if (i == (uint8_t)main_h) {
 					tier_phase_main[d] = atan2f(re_tot, im_tot);
+					main_u_mag[d] = sqrtf(U_c[t][d][i] * U_c[t][d][i] + U_s[t][d][i] * U_s[t][d][i]);
+					main_ja_mag[d] = fabsf(J_eff) * sqrtf(A_c[t][d][i] * A_c[t][d][i] + A_s[t][d][i] * A_s[t][d][i]);
+					main_res_mag[d] = sqrtf(re_res * re_res + im_res * im_res);
 				}
 			}
 		}
@@ -1284,7 +1318,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		float s0 = v0 / (v0 + TMC4671::COGGING_RIPPLE_CORNER_VEL);
 		float ds = s_val - s0;
 		float main_amp_tier = 0.5f * (tier_amps_dir[0][main_h] + tier_amps_dir[1][main_h]);
-		bool tier_outlier = (main_amp_tier > tmc.cogging_harmonics[main_h].amplitude * 1.8f);
+		bool tier_outlier = !tier_used[t] || (main_amp_tier > tmc.cogging_harmonics[main_h].amplitude * 1.8f);
 		uint8_t gated_out_cnt = 0;
 		for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 			if (tmc.cogging_harmonics[i].amplitude > 0.0f &&
@@ -1317,6 +1351,11 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		broadcastLog(0, "Tier %d (%.0f RPM, %.0f rev, S=%.2f, gated:%u) -> H%u Amp: %.1f (base %.1f)%s",
 			t + 1, cur_tier_rpm, tier_revs[t], s_val, gated_out_cnt, tmc.cogging_harmonics[main_h].order, main_amp_tier, tmc.cogging_harmonics[main_h].amplitude,
 			tier_outlier ? " [IGNORED]" : "");
+		// C3: Per-tier main harmonic diagnostic (FWD/BWD amplitude, phase, |U|, |J*A|, |U - J*A|)
+		broadcastLog(0, "  Tier %d H%u diag: FWD(A=%.1f ph=%.2f |U|=%.1f |JA|=%.1f |U-JA|=%.1f) BWD(A=%.1f ph=%.2f |U|=%.1f |JA|=%.1f |U-JA|=%.1f)",
+			t + 1, tmc.cogging_harmonics[main_h].order,
+			tier_amps_dir[0][main_h], tier_phase_main[0], main_u_mag[0], main_ja_mag[0], main_res_mag[0],
+			tier_amps_dir[1][main_h], tier_phase_main[1], main_u_mag[1], main_ja_mag[1], main_res_mag[1]);
 	}
 
 	// Action 5/9 & R6/R9: keep speed_delta = 0 until field logs confirm residual speed dependence;
@@ -1331,9 +1370,13 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 		tmc.cogging_harmonics[i].speed_delta = 0;
 	}
-	if (tau_lead_cnt > 0) {
+	// C5: Require at least 2 tiers to update tau_lead; otherwise keep default (0.8 ms)
+	if (tau_lead_cnt >= 2) {
 		// Remove hardcoded 0.5ms 1kHz ZOH offset and cap lead time to prevent >90 deg over-phasing on high harmonics (e.g. H108).
 		tmc.cogging_phase_lead_time = clip<float, float>(tau_lead_sum / (float)tau_lead_cnt, 0.0001f, 0.0015f);
+	} else {
+		broadcastLog(0, "Phase lead: low confidence (%d tier%s), keeping default %.2f ms",
+			tau_lead_cnt, tau_lead_cnt == 1 ? "" : "s", tmc.cogging_phase_lead_time * 1000.0f);
 	}
 	broadcastLog(0, "Ripple fit done -> H%u speed_delta:%d (diag_fit:%d) | PhaseLead: %.2f ms",
 		tmc.cogging_harmonics[main_h].order, tmc.cogging_harmonics[main_h].speed_delta, diag_main_delta, tmc.cogging_phase_lead_time * 1000.0f);
