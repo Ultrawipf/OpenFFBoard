@@ -843,13 +843,29 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	if (main_h == -1 || !tmc.hasPower()) return true;
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
-	float tier3_rpm_cap = std::min<float>(60.0f, 24000.0f / (float)std::max<uint16_t>(1, max_order));
-	tier3_rpm_cap = std::max<float>(36.0f, tier3_rpm_cap);
+	// Action 6: Restore 90 RPM top tier with torque headroom check and per-harmonic frequency gate
+	(void)max_order;
+	float sum_amp = 0.0f;
+	for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+		sum_amp += tmc.cogging_harmonics[i].amplitude;
+	}
+	float tier3_rpm_cap = 90.0f;
+	float w_90_rad = (tier3_rpm_cap / 60.0f) * 2.0f * PI;
+	float torque_margin_budget = sysid.max_test_torque * 0.85f;
+	// Estimate steady + cogging torque demand at 90 RPM; lower top tier if viscous + cogging approaches torque limit
+	float est_demand = sysid.dynamic_friction + (sysid.B_phys * w_90_rad) + sum_amp;
+	if (est_demand > torque_margin_budget && sysid.B_phys > 1e-3f) {
+		float w_max_rad = std::max<float>(0.0f, (torque_margin_budget - sysid.dynamic_friction - sum_amp) / sysid.B_phys);
+		tier3_rpm_cap = clip<float, float>((w_max_rad * 60.0f) / (2.0f * PI), 36.0f, 90.0f);
+	}
+	// Per-harmonic frequency gate: min(0.2 * f_base, 600 Hz)
+	const float f_gate_hz = std::min<float>(0.2f * enc.base_loop_hz, 600.0f);
+
 	const float tier_rpms[3] = {12.0f, 30.0f, tier3_rpm_cap};
 	// Action 7: standardize all tier windows on exactly 1.0 rev FWD + 1.0 rev BWD of measured angle
 	const float tier_revs[3] = {1.0f, 1.0f, 1.0f};
-	broadcastLog(0, "STEP 4.2/4: Multi-Speed Ripple Profiling (Tiers: %.0f, %.0f, %.0f RPM)...",
-		tier_rpms[0], tier_rpms[1], tier_rpms[2]);
+	broadcastLog(0, "STEP 4.2/4: Multi-Speed Ripple Profiling (Tiers: %.0f, %.0f, %.0f RPM, f_gate: %.0f Hz)...",
+		tier_rpms[0], tier_rpms[1], tier_rpms[2], f_gate_hz);
 
 	float reg_num[COGGING_HARMONICS_COUNT] = {0.0f};
 	float reg_den = 0.0f;
@@ -994,10 +1010,13 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	float num_jre = 0.0f, num_jim = 0.0f, den_a2 = 0.0f;
 	for (int t = 0; t < 3; t++) {
 		if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+		float cur_tier_vel = tier_rpms[t] / 60.0f;
 		for (int d = 0; d < 2; d++) {
 			float dir_sign = (d == 0) ? 1.0f : -1.0f;
 			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 				if (tmc.cogging_harmonics[i].amplitude <= 0.0f) continue;
+				// Action 6: per-harmonic frequency gate k * w <= f_gate_hz
+				if ((float)tmc.cogging_harmonics[i].order * cur_tier_vel > f_gate_hz) continue;
 				float uc = U_c[t][d][i], us = U_s[t][d][i];
 				float ac = A_c[t][d][i], as = A_s[t][d][i];
 				float a2 = ac * ac + as * as;
@@ -1058,12 +1077,13 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		if (!tier_outlier) {
 			reg_den += s_val * s_val;
 			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
-				if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
+				if (tmc.cogging_harmonics[i].amplitude > 0.0f &&
+					((float)tmc.cogging_harmonics[i].order * cur_tier_vel <= f_gate_hz)) {
 					float amp_tier = 0.5f * (tier_amps_dir[0][i] + tier_amps_dir[1][i]);
 					reg_num[i] += s_val * (amp_tier - tmc.cogging_harmonics[i].amplitude);
 				}
 			}
-			if (t >= 1) {
+			if (t >= 1 && ((float)tmc.cogging_harmonics[main_h].order * cur_tier_vel <= f_gate_hz)) {
 				float dphi = tier_phase_main[1] - tier_phase_main[0];
 				while (dphi > PI) dphi -= 2.0f * PI;
 				while (dphi < -PI) dphi += 2.0f * PI;
