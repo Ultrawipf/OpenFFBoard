@@ -67,7 +67,7 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
         *   Because $\alpha(\theta)$ depends on $\omega^2$, it is an **even function of velocity**: it has the **exact same spatial sign in both Forward and Backward passes** (unlike friction, which is odd and cancels in FWD+BWD). Thus, adding FWD and BWD *doubles* inertial artifacts instead of canceling them.
         *   Subtracting $J_{phys} \cdot \alpha$ in real time reconstructs 100% of the pure magnetic torque $-T_{cog}(\theta) = I_{q,cmd} - J_{phys}\alpha - T_{friction}$, even for high-order harmonics beyond the speed controller's bandwidth (and up to 95% of the ripple signal during high-speed passes!). **This holds only if $J_{phys}$ and the sample alignment are exact**: with a relative inertia error $\varepsilon$, the estimate becomes $T_{cog}\,(1 + \varepsilon\,S(j2\pi k\omega))$, where $S$ is the loop sensitivity — negligible at Tier 0 but dominant above the loop bandwidth (see §11.1).
         *   **ZOH Alignment & Unfiltered DFT (`iq_mag_raw`)** *(fix `1f0d0048`, refined by `afc0c93`, action 4)*: for a zero-order-hold double integrator, the second difference $p[n] - 2p[n-1] + p[n-2]$ responds to $\frac{1}{2}(u[n-1] + u[n-2])$ (§11.1.2). The magnetic torque is therefore computed as `iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia`, and accumulated **unfiltered** into the DFT. Before `afc0c93` it used `prev_iq_cmd - iq_inertia`, which is half a sample early. The encoder read latency is **not** compensated yet (part of action 4 remains open, see §11.9 R4). The previous 150–180 Hz DFT EMA filters (`iq_ema_alpha`, `tier_ema_alpha`, `scale_ema_alpha`) were removed: the DFT already rejects out-of-band noise, whereas an EMA introduced severe attenuation (−5.3 % on H36 and −30 % on H108 at 90 RPM) and ~0.85 ms of artificial phase lag. Only `sysid.ctrl.vel_alpha` is retained, inside the cascade velocity loop.
-    *   **Adaptive Harmonic Selection**: Selects the top 20 peaks for orders $k \ge k_{min}$ where $k_{min} = \text{clip}(\text{pole\_pairs},\ 4,\ 11)$, ignoring H1/H2 wheel gravitational imbalance while supporting low-pole-count motors. *Review of this bound and of the `main_h` choice: §11.11.3 (C6–C9).*
+    *   **Adaptive Harmonic Selection**: Selects the top 20 peaks for orders $k \ge k_{min}$ where $k_{min} = \text{clip}(\text{pole\_pairs},\ 4,\ 11)$, ignoring H1/H2 (eccentricity, and wheel imbalance if calibrated with a wheel mounted) while supporting low-pole-count motors. *Review of this bound and of the `main_h` choice: §11.11.3 (C6–C9).*
 
 4.  **Step 4.2 — Multi-Speed Ripple Profiling (Tiers 1, 2, 3: 12, 30 and 90 RPM)** *(fix `a5b07116`, redesigned by `38bd9ea`, `2700fd7`, `9b78d8d`, `ef3ae55`)*:
     *   **Physics of Speed-Dependent Torque Ripple (0..300 RPM)**:
@@ -149,7 +149,7 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
 *   Analyzes **H1** magnitude on the Iq axis. High H1 indicates rotor eccentricity, bent shaft, or encoder misalignment.
 
 ### Point 3: Adaptive Harmonic Anti-Cogging
-*   Scans all 128 harmonics and selects the **Top 20 peaks** with order $k \ge \text{clip}(\text{pole\_pairs}, 4, 11)$, rejecting low-order gravitational wheel imbalance while capturing fundamental cogging even on low-pole-pair motors.
+*   Scans all 128 harmonics and selects the **Top 20 peaks** with order $k \ge \text{clip}(\text{pole\_pairs}, 4, 11)$, rejecting low-order eccentricity (and wheel imbalance, if a wheel is mounted) while capturing fundamental cogging even on low-pole-pair motors.
 
 ---
 
@@ -276,7 +276,7 @@ Implemented for ultra-fast deterministic execution (zero extra SPI reads, zero d
 
 This section records the analysis of the Step 4.2 speed-dependent behaviour and of the cascade $K_i$ magnitude after commits `1f0d0048` → `29540001`. It is based on code review and on a field calibration log; the frequency figures use a simplified loop model and must be read as orders of magnitude, not as measurements.
 
-**Reading guide**: §11.0–§11.6 describe the code **as it was at `29540001`**, which is what the field log was recorded with. Step numbers there follow the old order (2.2 = friction, 2.3 = inertia). §11.7 is the action plan derived from that analysis, §11.8 its rationale, §11.9 the review of its implementation, §11.10 the first hardware run after the §11.9 fixes, and §11.11 the in-hand validation and the harmonic-selection review. Where §11.9 corrects an §11.7 action, **§11.9 takes precedence**; where §11.10 corrects §11.9, **§11.10 takes precedence**.
+**Reading guide**: §11.0–§11.6 describe the code **as it was at `29540001`**, which is what the field log was recorded with. Step numbers there follow the old order (2.2 = friction, 2.3 = inertia). §11.7 is the action plan derived from that analysis, §11.8 its rationale, §11.9 the review of its implementation, §11.10 the first hardware run after the §11.9 fixes, §11.11 the in-hand validation and the harmonic-selection review, and §11.12 the second hardware run with the C1/C3/C5/C6 diagnostics. Where §11.9 corrects an §11.7 action, **§11.9 takes precedence**; where §11.10 corrects §11.9, **§11.10 takes precedence**.
 
 ### 11.0 Reference Field Log (MiGe 130ST-M15015, external encoder 4,194,304 CPR, 4 kHz, decimation 1)
 
@@ -551,7 +551,7 @@ Same rig as §11.0: MiGe 130ST-M15015, external encoder 4,194,304 CPR, 4 kHz, de
 *   **F3 — Tier 3 amplitude 3.1× $A_0$ at 90 RPM (cause not identified).** H36 lies at 54 Hz at 90 RPM, above the ≈ 30 Hz crossover. The §11.1 model gives $\hat{T} = T_{res}(1 + \varepsilon S)$ with $|S| \to 1$, so a 3× ratio would need $\varepsilon \approx 2$, which is not plausible after the SysID correction. Also, Tiers 1 and 2 are almost unchanged from §11.0 (1.01 / 1.11 against 0.99 / 1.10) although $J$ dropped by 26 %. This suggests that the inertia term has little weight at those tiers, but that does not explain Tier 3. Candidate causes, which the current log cannot tell apart:
     1. **Feedforward phase error during calibration**: the compensation is applied without phase lead on `getFilteredPosition()`. With a chain delay $\Delta$, the residual is about $2\pi k\omega\Delta \cdot A_0$, i.e. ≈ 0.17 $A_0$ at 54 Hz for $\Delta$ = 0.5 ms. That alone is too small for 3×, unless $\Delta$ is much larger than expected.
     2. **Noise or aliasing in $\vec{A}$ at 90 RPM**, amplified by $J_{phys}$ in the reconstruction $\vec{U} - J\vec{A}$.
-    3. **A mechanical resonance** of the rotor/coupling/wheel near 54 Hz, which would amplify the residual.
+    3. **A mechanical resonance** of the rotor/encoder coupling/motor mount near 54 Hz (no wheel mounted during calibration), which would amplify the residual.
     4. **A real speed-dependent ripple on H36**. H36 is 9× the electrical frequency for $P = 4$, so it is not one of the usual Back-EMF orders ($6P$, $12P$ = 24, 48). This makes it less likely, but it is not excluded.
     
     Because Tier 3 was ignored, $\tau_{lead}$ came from Tier 2 alone, and `diag_fit` from Tiers 1–2 only.
@@ -606,14 +606,14 @@ The run-time anticogging cannot bias the calibration:
 
 | Order | Likely origin | Risk if compensated |
 | :--- | :--- | :--- |
-| H1 | Wheel gravitational imbalance, rotor eccentricity | Depends on the mounted wheel: wrong after a rim or hub change. **Keep excluded.** |
-| H2 | Rotor magnetic asymmetry, encoder eccentricity | Motor-related in principle, but usually small and may also come from the mounting |
+| H1 | Rotor eccentricity, encoder/shaft runout; wheel imbalance only if a wheel is mounted | On the reference rig the calibration is always run **without the wheel**, so H1 is motor/encoder-intrinsic. Still excluded: a user calibrating with a wheel would store a wheel-dependent term. **Keep excluded.** |
+| H2 | Rotor magnetic asymmetry, encoder eccentricity | Motor-related in principle, but usually small and may also come from the encoder mounting |
 | H3 | Rare on this motor type | Usually negligible |
 
 Measurement is not the issue: the 1 rev FWD + 1 rev BWD window is integer-periodic for H1 and H2, so there is no spectral leakage. The issues are physical meaning and coupling with the rest of the pipeline:
 
-*   **`main_h` hijack**: `main_h` is the largest selected amplitude. If H1 or H2 (wheel imbalance) exceeds H36, then `profileMultiSpeedRipple()`, $\tau_{lead}$ and the `calibrateScale()` projection all run on a non-cogging harmonic, and the scale becomes wrong.
-*   **Configuration dependence**: the table is saved per motor, while an H1/H2 component from the wheel is only valid for the wheel mounted during calibration.
+*   **`main_h` hijack**: `main_h` is the largest selected amplitude. If H1 or H2 (eccentricity, or wheel imbalance when a wheel is mounted) exceeds H36, then `profileMultiSpeedRipple()`, $\tau_{lead}$ and the `calibrateScale()` projection all run on a non-cogging harmonic, and the scale becomes wrong.
+*   **Configuration dependence (general case only)**: the table is saved per motor. On the reference rig the calibration is run without the wheel, so this does not apply there; but a user calibrating with a wheel mounted would get an H1/H2 component valid only for that wheel.
 *   **Inconsistent bound for high pole counts**: for $P = 50$ (hybrid steppers), $\text{clip}(P, 4, 11)$ gives 11, whereas the electrical ripple starts at H50. The bound only rejects the low orders H1–H3, so the $P$ dependence adds nothing. No effect on the reference servo.
 
 #### 11.11.4 Proposed Improvements
@@ -622,8 +622,153 @@ Measurement is not the issue: the 1 rev FWD + 1 rev BWD window is integer-period
 | :--- | :--- | :--- | :--- | :--- |
 | C6 | §11.11.3 | Diagnostic log of the amplitudes H1–H7 (FWD/BWD complex average) in `extractHarmonics()`, next to the selected table. Today only H1 is reported, and only above 5000. | `extractHarmonics()` | Low, logs only |
 | C7 | §11.11.3 | Pick `main_h` among orders $k \ge 4$ only, independently of $k_{min}$, so the speed tiers, $\tau_{lead}$ and the scale projection always run on a cogging order. Required before C8. | `extractHarmonics()` | Low |
-| C8 | §11.11.3 | Only if C6 shows a stable H2 over two calibrations (with and without the wheel): lower the bound to $k_{min} = 2$ (H1 stays excluded). Otherwise keep $k_{min} = 4$. | `extractHarmonics()` | Medium: changes the table |
+| C8 | §11.11.3 | Only if C6 shows a stable H2 over two calibrations: lower the bound to $k_{min} = 2$ (H1 stays excluded). Otherwise keep $k_{min} = 4$. | `extractHarmonics()` | Medium: changes the table |
 | C9 | §11.11.3 | Replace $\text{clip}(P, 4, 11)$ with a constant $k_{min}$ (4, or 2 after C8), since the bound only serves to reject H1–H3. | `extractHarmonics()` | Low, no effect for $P \le 4$ |
 
 **Order**: C6 together with C1 + C3 + C5 (second hardware run) → C7 + C9 → C8 only if C6 justifies it. Until then, keep $k_{min} = 4$ on the reference servo: the in-hand result is already very good.
+
+---
+
+### 11.12 Second Hardware Run with C1/C3/C5/C6 (`2e028ef`)
+
+Same rig and settings as §11.10. The calibration ran to the end; table and scale saved to Flash.
+
+#### 11.12.1 Log Summary
+
+| Quantity | §11.10 (`ca1b3f0`) | `2e028ef` | Comment |
+| :--- | :--- | :--- | :--- |
+| Breakout | 310 | 260 | −16 % |
+| $T_C$ / $B_{phys}$ | 206 / 24.01 | 201 / 22.51 | Stable |
+| $J$ (scaled) | 294.0 | **380.5** | **+29 %** between two runs on the same rig (G4) |
+| Viscous share of J pulse | 46 % | 41 % | F4 still present |
+| Tier 0 main harmonic | H36, 14.3, 0.57 rad | H36, 14.4, 0.57 rad | Table reproducible |
+| Low orders (C6) | — | H1 = 1.5, H2 = 0.3, H3 = 0.4, **H4 = 6.2**, H5 = 0.2, H6 = 0.8, H7 = 0.3 | G1 |
+| Tier 1 / 2 / 3 (H36) | 14.5 / 15.9 / 44.8 | 13.9 / 15.3 / 34.5 | Tier 3 excluded by C1 |
+| $\hat{J}$ tier fit | rejected, ratio 0.05 | **rejected, ratio 0.06** | G2 |
+| $\tau_{lead}$ | 0.80 ms (Tier 2 only) | 0.80 ms (default, C5: 0 tiers) | G3 |
+| Scale | 1.0029 (15.83 → 0.05) | 1.0023 (15.39 → 0.04) | Reproducible |
+
+Per-direction H36 diagnostic (C3; some values were lost to log truncation, see G5):
+
+| Tier | Dir | $A$ | phase | $\lvert U\rvert$ | $\lvert JA\rvert$ | $\lvert U-JA\rvert$ |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 (12 RPM) | FWD | 13.8 | 0.68 | 1.8 | 1.0 | 1.7 |
+| 1 | BWD | 14.1 | 0.46 | 1.8 | 0.5 | ≈ 1.6 (truncated) |
+| 2 (30 RPM) | FWD | 16.3 | 0.80 | 4.4 | 1.4 | 4.0 |
+| 2 | BWD | 14.2 | −0.29 | 4.0 | **10.9** | ≈ 12 (truncated) |
+| 3 (90 RPM) | FWD | 11.9 | 0.65 | 6.8 | 5.8 | 2.7 |
+| 3 | BWD | **57.1** | 1.11 | 17.1 | **32.4** | ≈ 45 (truncated) |
+
+The truncated $\lvert U-JA\rvert$ values are reconstructed from $\lvert A_{tot} - A_0\rvert$ (base 14.4 at 0.57 rad).
+
+#### 11.12.2 Findings
+
+*   **G1 — No H2 to compensate; H4 is real.** H1 and H2 are at the noise floor (calibration run without the wheel, so these values are the motor/encoder eccentricity alone), so C8 is not justified: $k_{min}$ stays at 4. H4 (electrical $1\times$, current-sensing offset) is the second-largest low order at 6.2, already inside the table.
+*   **G2 — F1 was not the (only) cause of the rejected $\hat{J}$.** With Tier 3 excluded, the ratio is still 0.06. The fit then relied on Tiers 1–2 only, i.e. one centered point per $(d, k)$ group, and Tier 2 BWD carries a large $\vec{A}$ ($\lvert JA\rvert$ = 10.9 against $\lvert U\rvert$ = 4.0) that $\vec{U}$ does not follow. That point dominates `den_a2` and pulls $\hat{J}$ toward 0: same mechanism as F1, but from a direction-specific pass instead of a whole tier.
+*   **G3 — F3 is a BWD-only anomaly, driven by $\vec{A}$ (cause 2 of F3 or a mechanical cause, not a speed model).** At 90 RPM, FWD is consistent with $A_0$ (11.9, $\lvert U-JA\rvert$ = 2.7), while BWD reaches 57.1 with $\lvert JA\rvert > \lvert U\rvert$. The same pattern starts at 30 RPM BWD. An acceleration component that the commanded torque does not explain, and that appears in one direction only, points to a measurement artifact in $\vec{A}$ or a direction-dependent mechanical effect (encoder coupling, motor mount, resonance excited only in BWD; no wheel is mounted during calibration), not to a speed-dependent cogging ripple. The $\lvert JA\rvert$ growth (×3 from 30 to 90 RPM BWD) does not follow the $\omega^2$ law expected from a static encoder interpolation error. Causes 1 (delay) and 4 (real speed ripple) would affect both directions and are therefore unlikely. **`speed_delta` must stay at 0.**
+*   **G4 — $J$ from the differential pulse is not reproducible** (294 → 380, +29 %), with a 41–46 % viscous share. This supports C4. It does not affect the saved table (Tier 0 and the scale do not use $J$ beyond the causal inertia term at 3 RPM).
+*   **G5 — Firmware defect in `broadcastLog()`.** `vsnprintf()` returns the untruncated length. For lines longer than the 112-byte message capacity, `snprintf(buf + 2 + len, sizeof(buf) - len - 2, ...)` was called with a pointer past the buffer and a negative size converted to `size_t`: **out-of-bounds stack write**. The C3 lines (≈ 150 characters) triggered it on every tier, which is why they appear truncated without their `",0)` suffix.
+*   **Phase data**: $\varphi_{FWD} - \varphi_{BWD}$ is +0.22 rad at Tier 1 and +1.09 rad at Tier 2, i.e. the opposite sign to what the $\tau_{lead}$ estimator accepts (half-difference $> 0$), and the implied delays (≈ 2.4 ms and ≈ 4.8 ms) are not constant. The phase difference is therefore not explained by a pure delay; Tier 2 is contaminated by its BWD pass anyway. Keeping the 0.80 ms default (C5) is correct.
+
+#### 11.12.3 Changes in This Revision
+
+| ID | Finding | Change | Effect on the saved table |
+| :--- | :--- | :--- | :--- |
+| G5 fix | G5 | `broadcastLog()`: buffer 160 bytes, returned length clamped to the message capacity before writing the suffix | None |
+| C1b | G2, G3 | Outlier test per **(tier, direction)** on the residual vector $\lvert U - J_{phys}A\rvert > 0.5\,A_0$ of the main harmonic (healthy passes ≈ 2–4, Tier 2 BWD ≈ 12, Tier 3 BWD ≈ 45 for $A_0$ = 14.4). Excluded passes are removed from the $\hat{J}$ fit and the latency scan; the speed regression and the phase lead need both directions, so they skip the whole tier. | None (`speed_delta` = 0; $\tau_{lead}$ needs ≥ 2 tiers) |
+| C2 | §11.10 F2 | $\hat{J}$ significance test from existing sums: $\text{res} = \sum\lvert U'\rvert^2 - \text{num}^2/\text{den}$, $\text{dof} = 2n_{pts} - 2n_{groups} - 1$, $\sigma_{\hat{J}} = \sqrt{\text{res}/(\text{dof}\cdot\text{den})}$; reject with `low SNR` if $\lvert\hat{J}\rvert < 3\sigma_{\hat{J}}$ | None (fit stays diagnostic) |
+| C3b | G5 | One diagnostic line per direction (`T<n> FWD/BWD H<k>: A, ph, |U|, |JA|, |U-JA|`), with `[EXCL]` when the pass is excluded by C1b | None |
+| C10 | G3 | Per-pass tracking stats over the measurement window: `MaxErr`, `MaxIq`, `StaleEnc` for each tier and direction, to tie a bad BWD pass to tracking or encoder staleness | None |
+| C11 | Phase data | Delay diagnostic per tier: $\tau = (\varphi_{FWD} - \varphi_{BWD}) / (2\,\omega_k)$, logged for every tier, including Tier 1 | None |
+| C7 | §11.11.3 | `main_h` chosen among orders $k \ge 4$ only | None for this rig (H36) |
+| C9 | §11.11.3, G1 | $k_{min}$ = 4 (constant) instead of $\text{clip}(P, 4, 11)$ | None for $P \le 4$ |
+| C12 | G3 | Identical stabilized start/stop sequence for every tier pass, see §11.12.4 | None on the Tier 0 table and scale; changes only the Step 4.2 diagnostic data |
+
+#### 11.12.4 C12 — Stabilized Pass Sequence (Step 4.2)
+
+**Motivation.** In the second run the anomaly appears in BWD only and grows with speed (Tier 2 BWD, then Tier 3 BWD). The previous pass start-up was asymmetric between directions and harsh at high speed:
+
+| Issue in the previous sequence | Effect |
+| :--- | :--- |
+| Fixed 150 ms torque-off coast between passes | At 90 RPM the coast-down takes ≈ 100–150 ms ($(T_C + B\omega)/J \approx 413/3.8 \approx 108$ rad/s²). A BWD pass can start while the rotor still turns FWD, i.e. a real reversal. A FWD pass always follows the slower BWD pass of the previous tier, so **the two directions do not start from the same state**, and the BWD start gets worse with tier speed. |
+| `ctrl.reset(v_target)` on a rotor at rest | The velocity EMA collapses to the real velocity within ≈ 1 ms, so the velocity term becomes $K_v v_{target}$: ≈ 7,080 counts at 90 RPM (limit 7,771), ≈ 2,360 at 30 RPM. A near-saturated velocity step that can excite the encoder coupling, the motor mount or the shaft hub. |
+| Fixed 600 ms warm-up | The slow position-loop mode ($K_i/K_p \approx 1.5\ \text{s}^{-1}$, ≈ 0.65 s) has not decayed after a saturated start when the measurement begins. |
+
+**New sequence**, applied identically before FWD and before BWD, so every pass has the same history:
+
+| Phase | Reference | Exit condition |
+| :--- | :--- | :--- |
+| `HoldStart` | $v_{ref} = 0$, position held | $\lvert v\rvert_{EMA, 20\,ms} < 0.5$ RPM for 100 ms (timeout 1.5 s, flagged `HOLD TO`) |
+| `Ramp` | $v_{ref}$ ramps to $v_{target}$ at $a_{ramp}$ | $\lvert v_{ref}\rvert = v_{target}$ |
+| `Settle` | $v_{ref} = v_{target}$ | After ≥ 300 ms: $\lvert \bar{e}_{pos}\rvert < 0.1°$ **and** $\lvert \bar{e}_{vel}\rvert < 5\,\%\ v_{target}$ for 200 ms (EMA 100 ms, averages out cogging ripple); timeout 3 s, flagged `TIMEOUT` |
+| `Measure` | $v_{ref} = v_{target}$ | 1.0 rev of measured angle (unchanged) |
+| `RampDown` | $v_{ref}$ ramps to 0 at $a_{ramp}$ | $v_{ref} = 0$ |
+| `HoldEnd` | $v_{ref} = 0$ | Same as `HoldStart` |
+
+Then torque off and a 50 ms pause (instead of 150 ms of uncontrolled coast).
+
+*   **Ramp acceleration**: $a_{ramp} = \min(v_{target}/0.3\,\text{s},\ a_{torque})$, floored at $v_{target}/2\,\text{s}$, with $a_{torque} = 0.3\,(\text{budget} - T_C - \sum A_k)/J_{phys}$, i.e. $J a$ uses at most 30 % of the remaining torque budget (same budget as the Tier 3 headroom check). On the reference rig the 0.3 s ramp is the active limit at every tier.
+*   **Feedforward**: Coulomb (blended through zero below 0.5 RPM, so the hold phases do not get a ±$T_C$ step) + viscous on $v_{ref}$ + **inertia $J_{phys}\,a_{ref}$** during the ramps. During `Measure` $v_{ref} = v_{target}$ and $a_{ref} = 0$: the feedforward is identical to the previous one, so the measured $\vec{U}$ and $\vec{A}$ have the same meaning as before.
+*   **Controller**: `ctrl.reset(0)` at rest, so no velocity step. The cascade starts in position hold at the current position.
+*   **Cost**: per pass ≈ 0.1–0.2 s hold + 0.3 s ramp + 0.3–0.5 s settle (replacing the 0.6 s warm-up) + 0.3 s ramp-down + 0.1 s hold. About +0.5 s per pass, +3 s for the six passes.
+*   **Log (C10 extended)**: `Tier n FWD/BWD pass -> Settle:<ms> [(TIMEOUT)] [(HOLD TO)] | MaxErr | MaxIq | StaleEnc`. The settle time itself is a diagnostic: a BWD pass that settles much later than its FWD pass points to a direction-dependent mechanical or encoder effect.
+
+**How to read the third run:**
+
+*   BWD anomaly gone (Tier 2/3 BWD close to FWD, $\lvert U-JA\rvert$ of a few counts): the start-up transient was the cause. Then check that the $\hat{J}$ fit passes C2 and that $\tau_{lead}$ gets at least two tiers.
+*   BWD anomaly still present with a clean, symmetric start-up and similar settle times: the cause is in the encoder path or in the mechanics, not in the sequence. Use the C10 stats (`MaxErr`, `StaleEnc` per direction) to decide.
+
+#### 11.12.5 C12b — Adaptive Stabilization Thresholds
+
+The fixed C12 thresholds (0.5 RPM, 0.1°, 5 %, 20/100 ms EMA) suit the reference rig but can fail elsewhere:
+
+| Setup | Failure with fixed thresholds |
+| :--- | :--- |
+| Coarse encoder (e.g. 4,096 CPR: 1 count = 0.088°) | One-count dithering at standstill and in tracking exceeds 0.1°: `Settle` never validates → systematic `TIMEOUT` |
+| Slow encoder (update period > PID period, e.g. SPI/BiSS at 1 kHz with a 4 kHz loop) | Stale samples give a velocity made of zeros and bursts: the 20 ms hold EMA jumps, the position error has a sawtooth $v\,(T_e - T_{pid})$ |
+| Small, very reactive motor (low $J$, low $K_p$, large relative cogging) | Residual cogging ripple in the tracking error is large and at low frequency (low order × low speed): the 100 ms EMA does not average it out |
+
+**Rule**: every threshold is $\max(\text{reference value},\ \text{adaptive term})$. The adaptive terms only take over when the setup needs it; the reference values are the C12 values, so **the reference rig keeps exactly the C12 behaviour**. The adaptive tolerances are capped (2°, 25 % of $v_{target}$) so a bad setup is flagged by a timeout rather than accepted with a meaningless criterion.
+
+| Threshold | Reference | Adaptive term | Cap |
+| :--- | :--- | :--- | :--- |
+| Hold EMA $\tau_h$ | 20 ms | $4\,T_e$ | — |
+| Standstill velocity | 0.5 RPM | 3 counts / $\tau_h$ | — |
+| Hold stable time | 100 ms | $5\,\tau_h$ | — |
+| Hold timeout | 1.5 s | 10 × hold stable time | — |
+| Settle EMA $\tau_s$ | 100 ms | $8\,T_e$ | — |
+| Position tolerance | 0.1° | $\max(3\ \text{counts},\ 2(x_{cog}g_{cog} + x_{enc}g_{enc}))$ | 2° |
+| Velocity tolerance | 5 % $v_{target}$ | $\max(3\ \text{counts}/\tau_s,\ 2(\omega_{cog}x_{cog}g_{cog} + 2\pi f_e x_{enc} g_{enc}))$ | 25 % $v_{target}$ |
+| Settle stable time | 200 ms | $2\,\tau_s$ | — |
+| Settle timeout | 3 s | $300\ \text{ms} + \text{stable time} + 3\,K_p/K_i$ | 10 s |
+
+With:
+
+*   $T_e$: encoder update period, estimated online from the fraction of fresh samples (non-zero position delta), counted only while $\lvert v_{ref}\rvert\,T_{pid} \ge 2$ counts so a zero delta means a stale sample and not a resolution limit. Clamped to $[T_{pid}, 16\,T_{pid}]$, carried from pass to pass, and refined during each ramp before the settle thresholds are computed. $f_e = 1/T_e$.
+*   $x_{cog} = 0.5\,A_0 / \max(K_p,\ K_v\omega_{cog},\ 2\pi J\omega_{cog}^2)$: expected peak tracking ripple from the main harmonic, assuming 50 % of $A_0$ left after the Tier 0 feedforward, with the closed-loop disturbance stiffness approximated by the dominant term; $\omega_{cog} = 2\pi k_{main} v_{target}$.
+*   $x_{enc} = v_{target}\,(T_e - T_{pid})$: stale-encoder sawtooth, zero when the encoder is fresh every PID step.
+*   $g = 1/\sqrt{1 + (2\pi\tau_s f)^2}$: attenuation of a ripple at frequency $f$ by the settle EMA.
+*   $3\,K_p/K_i$: three time constants of the slow integrator mode of the cascade.
+
+**Check on the reference rig** (4,194,304 CPR, 4 kHz, decimation 1, StaleEnc ≈ 0.1 %, $J$ = 3.805, $K_p$ = 326,842, $K_v$ = 4,720, $K_i$ = 500,000, H36 = 14.4):
+
+| Threshold | Adaptive term | Retained |
+| :--- | :--- | :--- |
+| $\tau_h$ / $\tau_s$ | 1.0 ms / 2.0 ms ($T_e \approx T_{pid}$ = 0.25 ms) | 20 ms / 100 ms (reference) |
+| Standstill | $3.6\times10^{-5}$ turn/s ≈ 0.002 RPM | 0.5 RPM (reference) |
+| Position, Tier 1 (H36 at 7.2 Hz) | $x_{cog}$ = 0.008°, $g_{cog}$ = 0.22 → 0.0035° | 0.1° (reference) |
+| Position, Tier 3 (H36 at 54 Hz) | stiffness $2\pi J\omega^2$ = 2.75 M → $x_{cog}$ = 0.001°, $g_{cog}$ = 0.03 | 0.1° (reference) |
+| Velocity, Tier 1 | $4.3\times10^{-4}$ turn/s ≈ 0.2 % | 5 % (reference) |
+| Settle timeout | 300 + 200 + 3 × 654 ms = 2.46 s | 3 s (reference) |
+
+Every `max()` returns the reference value: C12b changes nothing on this rig. The new log line `T<n> FWD/BWD thr -> Err<… | dV<…% | EMA:…ms | EncUpd:…ms` shows the effective thresholds per pass; on the reference rig it must read `Err<0.100 deg | dV<5% | EMA:100ms | EncUpd:0.25ms`.
+
+**Example, coarse encoder**: 4,096 CPR gives a position tolerance of 3 counts = 0.26° instead of 0.1°. **Example, slow encoder** at 1 kHz with a 4 kHz loop ($T_e$ = 1 ms): hold EMA stays 20 ms (≥ 4 ms), settle EMA stays 100 ms (≥ 8 ms), and the 0.75 ms sawtooth at 90 RPM (0.4° peak at 1 kHz) is attenuated by $g$ ≈ 0.0016, so the tolerances stay at the reference unless the encoder is much slower.
+
+#### 11.12.6 Next Steps
+
+1.  Third run with this revision (C1b, C2, C3b, C7, C9, C10, C11, C12, C12b). Check that the `thr` lines show the reference thresholds. Check: complete log lines (G5), C10/C12 stats of Tier 2/3 BWD versus FWD (settle time, `MaxErr`, `StaleEnc`), whether the $\hat{J}$ fit passes C2 and lands near $J_{phys}$.
+2.  If Tier 3 BWD shows higher `MaxErr` or `StaleEnc` than FWD, investigate the encoder path in BWD (BiSS frame timing, direction-dependent interpolation). If tracking is equal in both directions, suspect the mechanics: the calibration already runs without the wheel, so check the encoder coupling/mount (play or flexibility seen only in BWD), the motor fixing, and the shaft hub/adapter left on the shaft.
+3.  C4 (J pulse exit speed ≤ 60–90 RPM), justified by G4.
+4.  C8 is dropped for this rig (G1).
 
