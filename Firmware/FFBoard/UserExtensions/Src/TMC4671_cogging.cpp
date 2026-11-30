@@ -857,13 +857,21 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	int tau_lead_cnt = 0;
 	float tier_dt_sec = (float)enc.base_period_us / 1000000.0f;
 
+	// Action 3: store separate per-tier, per-direction DFTs of u and alpha so we can solve
+	// for self-consistent complex J (gain + delay) across Tiers 0-3.
+	float U_c[3][2][COGGING_HARMONICS_COUNT];
+	float U_s[3][2][COGGING_HARMONICS_COUNT];
+	float A_c[3][2][COGGING_HARMONICS_COUNT];
+	float A_s[3][2][COGGING_HARMONICS_COUNT];
+	bool tier_dir_ok[3][2] = {{false, false}, {false, false}, {false, false}};
+	memset(U_c, 0, sizeof(U_c));
+	memset(U_s, 0, sizeof(U_s));
+	memset(A_c, 0, sizeof(A_c));
+	memset(A_s, 0, sizeof(A_s));
+
 	for (int t = 0; t < 3 && !isEstopActive() && tmc.hasPower(); t++) {
 		float cur_tier_rpm = tier_rpms[t];
 		float cur_tier_vel = cur_tier_rpm / 60.0f;
-		float tier_amps_dir[2][COGGING_HARMONICS_COUNT];
-		float tier_phase_main[2] = {0.0f, 0.0f};
-		bool dir_ok[2] = {false, false};
-		memset(tier_amps_dir, 0, sizeof(tier_amps_dir));
 
 		const int8_t t_dirs[2] = {1, -1};
 		for (int d = 0; d < 2 && !isEstopActive() && tmc.hasPower(); d++) {
@@ -875,8 +883,10 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			float prev_meas_pos_f = target_pos_f;
 			bool meas_started = false;
 			uint32_t t_samples = 0;
-			float acc_c[COGGING_HARMONICS_COUNT] = {0.0f};
-			float acc_s[COGGING_HARMONICS_COUNT] = {0.0f};
+			float acc_u_c[COGGING_HARMONICS_COUNT] = {0.0f};
+			float acc_u_s[COGGING_HARMONICS_COUNT] = {0.0f};
+			float acc_a_c[COGGING_HARMONICS_COUNT] = {0.0f};
+			float acc_a_s[COGGING_HARMONICS_COUNT] = {0.0f};
 
 			sysid.ctrl.reset(signed_vel);
 			uint32_t t_start = HAL_GetTick();
@@ -887,7 +897,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			float iq_cmd = 0.0f;
 			float prev_iq_cmd = 0.0f;
 			float prev2_iq_cmd = 0.0f;
-			float iq_mag_raw = 0.0f;
+			float u_aligned = 0.0f;
+			float cur_accel_rad_hold = 0.0f;
 
 			tmc.startCalibTimers(TIM_TMC_ARR);
 			while (integrated_dist < tier_revs[t] && (HAL_GetTick() - t_start) < t_timeout && !isEstopActive() && tmc.hasPower()) {
@@ -903,11 +914,10 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 					// Compute forward displacement (actual - prev) so high-speed velocity damping stays stabilizing.
 					float dpos = tmc.getWrappedError(actual_pos_f, prev_pos_f);
 					float cur_vel = dpos / enc.dt_decimated;
-					float cur_accel_rad = ((cur_vel - prev_vel) / enc.dt_decimated) * 2.0f * PI;
+					cur_accel_rad_hold = ((cur_vel - prev_vel) / enc.dt_decimated) * 2.0f * PI;
 					prev_pos_f = actual_pos_f;
 					prev_vel = cur_vel;
 
-					float iq_inertia = sysid.J_phys * cur_accel_rad;
 					float iq_pid = sysid.ctrl.update(pos_err, signed_vel, cur_vel, enc.dt_decimated, sysid.max_test_torque);
 					float iq_ff = ((signed_vel > 0.0f) ? sysid.dynamic_friction : -sysid.dynamic_friction) + (sysid.B_phys * 2.0f * PI * signed_vel);
 					prev2_iq_cmd = prev_iq_cmd;
@@ -915,7 +925,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 					iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
 					// ZOH double-integrator alignment: backward second difference responds to 0.5*(u[n-1] + u[n-2]).
-					iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia;
+					u_aligned = 0.5f * (prev_iq_cmd + prev2_iq_cmd);
 				}
 				dec_cnt++;
 
@@ -944,8 +954,10 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 						if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
 							float s_h, c_h;
 							arm_sin_cos_f32(pos_deg * (float)tmc.cogging_harmonics[i].order, &s_h, &c_h);
-							acc_c[i] += iq_mag_raw * c_h;
-							acc_s[i] += iq_mag_raw * s_h;
+							acc_u_c[i] += u_aligned * c_h;
+							acc_u_s[i] += u_aligned * s_h;
+							acc_a_c[i] += cur_accel_rad_hold * c_h;
+							acc_a_s[i] += cur_accel_rad_hold * s_h;
 						}
 					}
 					t_samples++;
@@ -961,54 +973,113 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 				float t_norm = 2.0f / (float)t_samples;
 				for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 					if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
-						float re_res = acc_c[i] * t_norm;
-						float im_res = acc_s[i] * t_norm;
-						float base_a = tmc.cogging_harmonics[i].amplitude;
-						float base_p = tmc.cogging_harmonics[i].phase;
-						float re_tot = (base_a * sinf(base_p)) + re_res;
-						float im_tot = (base_a * cosf(base_p)) + im_res;
-						tier_amps_dir[d][i] = sqrtf(re_tot * re_tot + im_tot * im_tot);
-						if (i == (uint8_t)main_h) {
-							tier_phase_main[d] = atan2f(re_tot, im_tot);
-						}
+						U_c[t][d][i] = acc_u_c[i] * t_norm;
+						U_s[t][d][i] = acc_u_s[i] * t_norm;
+						A_c[t][d][i] = acc_a_c[i] * t_norm;
+						A_s[t][d][i] = acc_a_s[i] * t_norm;
 					}
 				}
-				dir_ok[d] = true;
+				tier_dir_ok[t][d] = true;
 			}
 			if (!safeDelay(150)) { *err = "Abort: Emergency stop engaged"; return false; }
 		}
-
-		if (dir_ok[0] && dir_ok[1]) {
-			float s_val = cur_tier_vel / (cur_tier_vel + TMC4671::COGGING_RIPPLE_CORNER_VEL);
-			float main_amp_tier = 0.5f * (tier_amps_dir[0][main_h] + tier_amps_dir[1][main_h]);
-			bool tier_outlier = (main_amp_tier > tmc.cogging_harmonics[main_h].amplitude * 1.8f);
-			if (!tier_outlier) {
-				reg_den += s_val * s_val;
-				for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
-					if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
-						float amp_tier = 0.5f * (tier_amps_dir[0][i] + tier_amps_dir[1][i]);
-						reg_num[i] += s_val * (amp_tier - tmc.cogging_harmonics[i].amplitude);
-					}
-				}
-				if (t >= 1) {
-					float dphi = tier_phase_main[1] - tier_phase_main[0];
-					while (dphi > PI) dphi -= 2.0f * PI;
-					while (dphi < -PI) dphi += 2.0f * PI;
-					// Signed half-difference (no fabsf): negative values indicate loop sensitivity conjugation, not physical lag.
-					float half_dphi = 0.5f * dphi;
-					float w_k_rad = 2.0f * PI * (float)tmc.cogging_harmonics[main_h].order * cur_tier_vel;
-					if (w_k_rad > 1.0f && half_dphi > 0.0f && half_dphi < 1.2f) {
-						tau_lead_sum += (half_dphi / w_k_rad);
-						tau_lead_cnt++;
-					}
-				}
-			}
-			broadcastLog(0, "Tier %d (%.0f RPM, %.0f rev, S=%.2f) -> H%u Amp: %.1f (base %.1f)%s",
-				t + 1, cur_tier_rpm, tier_revs[t], s_val, tmc.cogging_harmonics[main_h].order, main_amp_tier, tmc.cogging_harmonics[main_h].amplitude,
-				tier_outlier ? " [IGNORED]" : "");
-		}
 	}
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+
+	// Solve least-squares for self-consistent real J_hat and encoder/actuation delay residual (complex J = J_re + j*J_im)
+	// Residual equation: U_res - J_hat * A = 0 (since feedforward already applies Tier 0 base vector).
+	// Minimizing sum |U_res - J_hat * A|^2 over all tiers, directions and harmonics gives:
+	//   J_re = sum(Re(U_res * conj(A))) / sum(|A|^2)
+	//   J_im = sum(Im(U_res * conj(A))) / sum(|A|^2)   (signed by direction so delay is consistent across FWD/BWD)
+	float num_jre = 0.0f, num_jim = 0.0f, den_a2 = 0.0f;
+	for (int t = 0; t < 3; t++) {
+		if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+		for (int d = 0; d < 2; d++) {
+			float dir_sign = (d == 0) ? 1.0f : -1.0f;
+			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+				if (tmc.cogging_harmonics[i].amplitude <= 0.0f) continue;
+				float uc = U_c[t][d][i], us = U_s[t][d][i];
+				float ac = A_c[t][d][i], as = A_s[t][d][i];
+				float a2 = ac * ac + as * as;
+				if (a2 > 1e-4f) {
+					num_jre += (uc * ac + us * as);
+					num_jim += dir_sign * (us * ac - uc * as);
+					den_a2 += a2;
+				}
+			}
+		}
+	}
+
+	float J_eff = sysid.J_phys;
+	float J_im_eff = 0.0f;
+	if (den_a2 > 1.0f) {
+		float j_fit = num_jre / den_a2;
+		// Sanity bound: accept self-consistent J within [0.3x, 1.5x] of SysID J_phys
+		if (j_fit > sysid.J_phys * 0.3f && j_fit < sysid.J_phys * 1.5f) {
+			J_eff = j_fit;
+			J_im_eff = num_jim / den_a2;
+			broadcastLog(0, "Self-consistent J fit -> J_eff:%.1f (SysID J:%.1f, ratio:%.2f, J_im:%.2f)",
+				J_eff * 100.0f, sysid.J_phys * 100.0f, J_eff / std::max<float>(1e-4f, sysid.J_phys), J_im_eff * 100.0f);
+			sysid.J_phys = J_eff;
+		}
+	}
+
+	// Reconstruct tier amplitudes and phase-lead using self-consistent complex J_eff
+	for (int t = 0; t < 3; t++) {
+		if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+		float cur_tier_rpm = tier_rpms[t];
+		float cur_tier_vel = cur_tier_rpm / 60.0f;
+		float tier_amps_dir[2][COGGING_HARMONICS_COUNT];
+		float tier_phase_main[2] = {0.0f, 0.0f};
+		memset(tier_amps_dir, 0, sizeof(tier_amps_dir));
+
+		for (int d = 0; d < 2; d++) {
+			float dir_sign = (d == 0) ? 1.0f : -1.0f;
+			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+				float base_a = tmc.cogging_harmonics[i].amplitude;
+				if (base_a <= 0.0f) continue;
+				float base_p = tmc.cogging_harmonics[i].phase;
+				float ac = A_c[t][d][i], as = A_s[t][d][i];
+				// Subtract complex J_eff * A: (J_re + j*dir_sign*J_im) * (ac + j*as)
+				float re_res = U_c[t][d][i] - (J_eff * ac - dir_sign * J_im_eff * as);
+				float im_res = U_s[t][d][i] - (J_eff * as + dir_sign * J_im_eff * ac);
+				float re_tot = (base_a * sinf(base_p)) + re_res;
+				float im_tot = (base_a * cosf(base_p)) + im_res;
+				tier_amps_dir[d][i] = sqrtf(re_tot * re_tot + im_tot * im_tot);
+				if (i == (uint8_t)main_h) {
+					tier_phase_main[d] = atan2f(re_tot, im_tot);
+				}
+			}
+		}
+
+		float s_val = cur_tier_vel / (cur_tier_vel + TMC4671::COGGING_RIPPLE_CORNER_VEL);
+		float main_amp_tier = 0.5f * (tier_amps_dir[0][main_h] + tier_amps_dir[1][main_h]);
+		bool tier_outlier = (main_amp_tier > tmc.cogging_harmonics[main_h].amplitude * 1.8f);
+		if (!tier_outlier) {
+			reg_den += s_val * s_val;
+			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+				if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
+					float amp_tier = 0.5f * (tier_amps_dir[0][i] + tier_amps_dir[1][i]);
+					reg_num[i] += s_val * (amp_tier - tmc.cogging_harmonics[i].amplitude);
+				}
+			}
+			if (t >= 1) {
+				float dphi = tier_phase_main[1] - tier_phase_main[0];
+				while (dphi > PI) dphi -= 2.0f * PI;
+				while (dphi < -PI) dphi += 2.0f * PI;
+				// Signed half-difference (no fabsf): negative values indicate loop sensitivity conjugation, not physical lag.
+				float half_dphi = 0.5f * dphi;
+				float w_k_rad = 2.0f * PI * (float)tmc.cogging_harmonics[main_h].order * cur_tier_vel;
+				if (w_k_rad > 1.0f && half_dphi > 0.0f && half_dphi < 1.2f) {
+					tau_lead_sum += (half_dphi / w_k_rad);
+					tau_lead_cnt++;
+				}
+			}
+		}
+		broadcastLog(0, "Tier %d (%.0f RPM, %.0f rev, S=%.2f) -> H%u Amp: %.1f (base %.1f)%s",
+			t + 1, cur_tier_rpm, tier_revs[t], s_val, tmc.cogging_harmonics[main_h].order, main_amp_tier, tmc.cogging_harmonics[main_h].amplitude,
+			tier_outlier ? " [IGNORED]" : "");
+	}
 
 	// Force speed_delta = 0 until inertia/self-consistent J calibration is validated (Action 5).
 	(void)reg_den;
