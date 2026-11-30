@@ -276,7 +276,7 @@ Implemented for ultra-fast deterministic execution (zero extra SPI reads, zero d
 
 This section records the analysis of the Step 4.2 speed-dependent behaviour and of the cascade $K_i$ magnitude after commits `1f0d0048` → `29540001`. It is based on code review and on a field calibration log; the frequency figures use a simplified loop model and must be read as orders of magnitude, not as measurements.
 
-**Reading guide**: §11.0–§11.6 describe the code **as it was at `29540001`**, which is what the field log was recorded with. Step numbers there follow the old order (2.2 = friction, 2.3 = inertia). §11.7 is the action plan derived from that analysis, §11.8 its rationale, §11.9 the review of its implementation, §11.10 the first hardware run after the §11.9 fixes, §11.11 the in-hand validation and the harmonic-selection review, and §11.12 the second hardware run with the C1/C3/C5/C6 diagnostics. Where §11.9 corrects an §11.7 action, **§11.9 takes precedence**; where §11.10 corrects §11.9, **§11.10 takes precedence**.
+**Reading guide**: §11.0–§11.6 describe the code **as it was at `29540001`**, which is what the field log was recorded with. Step numbers there follow the old order (2.2 = friction, 2.3 = inertia). §11.7 is the action plan derived from that analysis, §11.8 its rationale, §11.9 the review of its implementation, §11.10 the first hardware run after the §11.9 fixes, §11.11 the in-hand validation and the harmonic-selection review, §11.12 the second hardware run with the C1/C3/C5/C6 diagnostics, and §11.13 the third run (stabilized passes) with the scale, outlier and phase-lead follow-ups. Where §11.9 corrects an §11.7 action, **§11.9 takes precedence**; where §11.10 corrects §11.9, **§11.10 takes precedence**.
 
 ### 11.0 Reference Field Log (MiGe 130ST-M15015, external encoder 4,194,304 CPR, 4 kHz, decimation 1)
 
@@ -771,4 +771,73 @@ Every `max()` returns the reference value: C12b changes nothing on this rig. The
 2.  If Tier 3 BWD shows higher `MaxErr` or `StaleEnc` than FWD, investigate the encoder path in BWD (BiSS frame timing, direction-dependent interpolation). If tracking is equal in both directions, suspect the mechanics: the calibration already runs without the wheel, so check the encoder coupling/mount (play or flexibility seen only in BWD), the motor fixing, and the shaft hub/adapter left on the shaft.
 3.  C4 (J pulse exit speed ≤ 60–90 RPM), justified by G4.
 4.  C8 is dropped for this rig (G1).
+
+---
+
+### 11.13 Third Hardware Run (`a1cdc65`) and Follow-up Changes
+
+Same rig and settings. Table and scale saved to Flash. In-hand feeling reported as **worse (more noise)** than after the second run.
+
+#### 11.13.1 Log Summary
+
+| Quantity | 2nd run (`2e028ef`) | 3rd run (`a1cdc65`) | Comment |
+| :--- | :--- | :--- | :--- |
+| $J$ / $B_{phys}$ / $T_C$ | 380.5 / 22.51 / 201 | 374.6 / 22.90 / 202 | Stable |
+| Tier 0 main harmonic | H36, 14.4, 0.57 rad | H36, 14.3, 0.58 rad | Table reproducible |
+| Low orders | H1 1.5, H2 0.3, H4 6.2 | H1 1.1, H2 0.4, H4 5.7 | Unchanged |
+| `k_min` | 4 | 4 | C9 has no effect for $P = 4$: `clip(4, 4, 11)` was already 4 |
+| Tier 1 / 2 / 3 H36 (FWD, BWD) | 13.8, 14.1 / 16.3, 14.2 / 11.9, **57.1** | 14.6, 14.8 / 17.5, 18.0 / 25.4, 25.0 | **BWD anomaly gone (C12)** |
+| Settle / thresholds | — | 300 ms everywhere, reference thresholds | C12/C12b behave as designed |
+| C11 $\varphi_F - \varphi_B$ | 0.22 / 1.09 rad | 0.25 / 0.40 / 0.63 rad | Now monotonic with speed |
+| $\hat{J}$ fit | rejected | 153 (ratio 0.41, latency at the 500 µs scan limit) | Tiers 1–2 only; not trusted |
+| $\tau_{lead}$ | default 0.80 ms | default 0.80 ms | 0 tiers accepted (sign issue, H1) |
+| **Scale** | 1.0023 (residual at 1.0: 0.04) | **1.0424** (residual at 1.0: **0.63**) | Only material change in the saved data |
+
+#### 11.13.2 Findings
+
+*   **H1 — The noise is not caused by `k_min`.** The table, `speed_delta` (0) and $\tau_{lead}$ (0.80 ms) are the same as in the second run, and the run-time code is unchanged. Only the scale differs (+4 %, i.e. ≈ 0.6 count over-compensation on H36). The scale step still used the old start-up (velocity step, fixed 600 ms warm-up, 150 ms coast) that C12 removed from the tiers, which can explain a residual at scale 1.0 fifteen times larger than in the two previous runs. Quick A/B without recalibrating: `coggingScale` 10000 vs 10424, and `cogging` 0 vs 1 to confirm that the noise comes from the compensation at all.
+*   **H2 — The start-up transient was the cause of the BWD anomaly (G3).** With identical, stabilized start-up, FWD and BWD agree at every tier. The remaining speed dependence is symmetric: 1.03 / 1.24 / 1.76 × $A_0$ at 12 / 30 / 90 RPM.
+*   **H3 — The former $\tau_{lead}$ estimator had the wrong sign.** It accepted only $\tfrac12(\varphi_B - \varphi_F) > 0$, whereas a chain delay gives $\varphi_F - \varphi_B = +2\omega_k D$ (C11). It also ignored the speed-independent FWD/BWD offset. On the 3rd run a line $\varphi_F - \varphi_B = c + 2\omega_k\tau$ through the three tiers gives $c \approx 0.22$ rad and $\tau \approx 0.61$ ms.
+*   **H4 — The speed dependence is measured but neither stored nor used.** `profileMultiSpeedRipple()` computes the regression (`diag_fit`, 7 counts on the 3rd run) but forces `speed_delta = 0` for every harmonic (Action 9, kept until F3 was understood). The run-time code supports it (`dyn_amp = A0 + speed_delta·S(ω)`) and `speed_delta` is stored in the Flash table, but it is always 0. In addition, **`cogging_phase_lead_time` is not saved to Flash**: `saveCoggingTable()` / `restoreFlash()` only store the table, `cogging_enabled` and `cogging_scale`, so the calibrated $\tau_{lead}$ is lost at reboot and reverts to the 0.8 ms default.
+
+#### 11.13.3 Changes in This Revision
+
+| ID | Finding | Change | Effect on saved data |
+| :--- | :--- | :--- | :--- |
+| C13 | H1 | `calibrateScale()` uses the stabilized pass of the tiers. The C12/C12b sequence is factored into `runStabilizedPass()` (+ `initPassContext()`), shared by Step 4.2 and Step 4.5; the encoder update-period estimate is carried from pass to pass. The scale residual is unchanged ($u_{aligned} - J\alpha$ on the main harmonic, 2/N, projected on the table phase), now logged per direction with per-pass settle/tracking stats. **Free placement kept**: no pull-back toward 1.0, only the former [0, 1.5] bound. | Scale |
+| C1c | H2 | Speed-relative outlier limits, using the run-time speed factor $S(\omega) = \omega/(\omega + \omega_c)$ ($\omega_c$ = 36 RPM): pre-fit residual limit $\lvert U - J_{phys}A\rvert < A_0(0.5 + S)$ (0.75 / 0.95 / 1.21 × $A_0$ at 12 / 30 / 90 RPM, formerly 0.5); post-fit amplitude bound $A_0(1.3 + S)$ (formerly 1.8). | Indirect: tiers used for $\tau_{lead}$ |
+| C14 | H3 | $\tau_{lead}$ = slope of a least-squares line $\varphi_F - \varphi_B = c + 2\omega_k\tau$ over the tiers accepted in both directions (≥ 2 tiers, below `f_gate`); accepted if 0.1–1.5 ms, otherwise default kept. Log: `Phase lead fit: tau, offset, tiers`. | $\tau_{lead}$ (RAM only, see H4) |
+
+**Expected effect with the 3rd-run numbers**: C1c accepts Tier 3 BWD ($\lvert U - J_{phys}A\rvert$ = 14.9 < 17.4) but **still rejects Tier 3 FWD** (36.5): that pass carries a large measured acceleration ($\lvert J_{eff}A\rvert$ = 18.7 FWD vs 5.9 BWD), so its residual with $J_{phys}$ is large even though the reconstructed amplitudes agree (25.4 / 25.0). Tier 3 therefore stays out of the regression and of $\tau_{lead}$ on that data, and C14 would fit Tiers 1–2 only: $\tau \approx 1.1$ ms, $c \approx 0.15$ rad. With only two points this value is sensitive to noise; check it against the three-tier value (≈ 0.6 ms) on the next run.
+
+#### 11.13.4 Not Changed (Proposed)
+
+1.  **Persist $\tau_{lead}$** (H4, detailed in §11.13.5). Without it, C14 only affects the current power cycle.
+2.  **Enable `speed_delta`** (H4): the cause of F3 is now identified (start-up transient) and the speed dependence is symmetric. Before enabling, apply the R6 re-basing ($A_0' = A_0 - \delta S_0$) and check that `diag_fit` is reproducible over two runs.
+3.  **Tier 3 FWD acceleration**: the FWD/BWD asymmetry in $\lvert A\rvert$ at 90 RPM (×3) is not explained. Compare `MaxErr`/`MaxIq` of the two passes on the next run before relaxing C1c further.
+
+#### 11.13.5 $\tau_{lead}$ Not Persisted Across Reboots (C15, Proposed)
+
+**Observed behaviour.** `cogging_phase_lead_time` is a RAM member of `TMC4671` (`TMC4671.h`, default `0.0008f`). The calibration writes it, and the run-time code uses it (`applyTorqueWithAnticogging()`), but it is never written to or read from Flash. After a reboot it is back to 0.8 ms, whatever the calibration found. §2 already states "*kept in RAM and defaults to 0.8 ms on reboot*", but only as a description, without a reason.
+
+**Bug or design?** Most likely an omission, not a design choice:
+
+*   Commit `3639b7c` added `cogging_phase_lead_time` as a RAM member, together with `speed_delta`. `speed_delta` is persisted only because it reuses the former 2-byte padding of the `Harmonic` struct, which is written with the Flash cogging table.
+*   No commit added a Flash address for $\tau_{lead}$, unlike the scale (`ADR_TMC1_COGGING_SCALE`). `saveCoggingTable()`, `saveFlash()` and `restoreFlash()` only handle the table, `cogging_enabled` and `cogging_scale`.
+*   No commit message or document gives a reason for keeping it in RAM only.
+
+**Why it had no effect so far.** On every hardware run the former estimator retained no tier or a single tier (wrong sign, §11.13.2 H3), so the calibrated value was always the 0.8 ms default: losing it at reboot changed nothing. With C14 a calibrated value different from 0.8 ms can be retained; it then applies until the next power cycle only. **Consequence for in-hand tests**: the feel right after a calibration can differ from the feel after a reboot. Compare after a reboot, or note the `PhaseLead` value printed in the calibration log.
+
+**Proposed fix (C15, not implemented).** The EEPROM map is generated: edit `Firmware/scripts/memory_map.csv` and regenerate `eeprom_addresses.h` / `eeprom_addresses.c` with `Firmware/scripts/generate_memory.py`; the generated files must not be edited by hand (header: "*DO NOT EDIT THIS DIRECTLY*").
+
+| Step | Change |
+| :--- | :--- |
+| 1. Address map | Add `ADR_TMC1_COGGING_LEAD` = `0x32F`, `ADR_TMC2_COGGING_LEAD` = `0x36F`, `ADR_TMC3_COGGING_LEAD` = `0x3AF` to `memory_map.csv`, right after each `*_COGGING_SCALE` (`0x32E` / `0x36E` / `0x3AE`). These addresses are currently free: the next used ones are `0x341` (AXIS2), `0x381` (AXIS3) and `0x3C0` (RMD1). Flag both `VirtAddVarTab` and `exportableFlashAddresses` like the scale, then regenerate (`NB_OF_VAR` and `NB_EXPORTABLE_ADR` +3). |
+| 2. `TMC4671FlashAddrs` | Add `uint16_t coggingLead = ADR_TMC1_COGGING_LEAD;` under `#ifdef COGGING_TABLE_FLASH_START_ADDRESS`, next to `coggingScale`. |
+| 3. `TMC4671::setAddress()` | The per-instance initializers only list the fields up to `*_COGGING_CAL` and rely on the defaults for the rest, so `coggingScale` already falls back to the **TMC1** address for instances 2 and 3 (existing latent issue). Set `coggingScale` **and** `coggingLead` explicitly per instance. |
+| 4. Save | In `saveCoggingTable()` and `saveFlash()`: `Flash_Write(flashAddrs.coggingLead, (uint16_t)roundf(clip(tau, 0, 0.0015f) * 1e6f))`, i.e. microseconds on 16 bits (0–1500). |
+| 5. Restore | In `restoreFlash()`: if `Flash_Read()` succeeds and the value is in 100–1500 µs, set `cogging_phase_lead_time = value * 1e-6f`; otherwise keep the 0.8 ms default (boards flashed before C15, erased cell `0xFFFF`). |
+| 6. Command | Optional: make `coggingTable` / a `coggingLead` command able to set it, and save it with the scale. |
+
+**Risk.** Low for TMC1. The address map is shared by all modules and exported by the configurator (`exportableFlashAddresses`), so the change must go through the CSV and the generator, and the configurator export/import must tolerate the three new addresses. Step 3 also fixes the scale address of instances 2 and 3, which changes where their scale is stored: boards that used a second TMC4671 with anticogging would lose their stored scale once (recalibrate).
 

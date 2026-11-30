@@ -94,6 +94,44 @@ struct CoggingTierBuffers {
 	float A_s[NUM_TIERS][NUM_DIRS][NUM_HARMONICS];
 };
 
+// C12/C13: state shared by successive stabilized passes (Step 4.2 tiers and Step 4.5 scale fit)
+struct CoggingPassContext {
+	bool valid = false;            // enc_update_s already estimated during this calibration
+	float enc_update_s = 0.00025f; // live encoder update period estimate (s), carried from pass to pass
+	float a_torque_turns = 0.0f;   // ramp acceleration cap from the torque budget (turns/s^2), 0 = none
+	float main_amp = 0.0f;         // main harmonic amplitude (settle-threshold ripple model)
+	float main_order = 1.0f;       // main harmonic order
+};
+
+
+// C12/C13: per-pass stabilization and tracking statistics
+struct CoggingPassStats {
+	uint32_t settle_ms = 0;
+	bool settle_to = false;
+	bool hold_to = false;
+	float max_err_deg = 0.0f;
+	float max_iq = 0.0f;
+	float stale_pct = 0.0f;
+	float thr_err_deg = 0.0f;
+	float thr_vel_pct = 0.0f;
+	float thr_tau_ms = 0.0f;
+	float enc_ms = 0.0f;
+	uint32_t samples = 0;
+	bool done = false;      // pass reached HoldEnd normally (false: pass timeout)
+};
+
+// C13: per-pass DFT output of one stabilized pass, normalized 2/N.
+// u_* / a_*: aligned command and measured acceleration on every table harmonic (Step 4.2).
+// r_*: scale-fit residual (aligned command minus J*alpha) on the main harmonic only (Step 4.5).
+struct CoggingPassDft {
+	float u_c[20];
+	float u_s[20];
+	float a_c[20];
+	float a_s[20];
+	float r_c;
+	float r_s;
+};
+
 // Dedicated calibrator encapsulating the entire 8-stage cogging & multi-speed ripple pipeline
 class TMC4671CoggingCalibrator {
 public:
@@ -120,6 +158,11 @@ private:
 	bool extractHarmonics(const CoggingDftBuffers& buf, int& main_h, uint16_t& max_order, const char** err);
 	bool profileMultiSpeedRipple(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, CoggingTierBuffers& tierBuf, int main_h, const char** err);
 	bool calibrateScale(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, int main_h, const char** err);
+	// C12/C13: one stabilized pass (HoldStart -> Ramp -> Settle -> Measure 1 rev -> RampDown -> HoldEnd),
+	// shared by the Step 4.2 tiers and the Step 4.5 scale fit. ff_scale scales the table feedforward.
+	bool runStabilizedPass(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, CoggingPassContext& ctx,
+		float signed_vel, float revs, float ff_scale, int main_h, CoggingPassDft& dft, CoggingPassStats& st, const char** err);
+	void initPassContext(const CoggingEncoderProfile& enc, const CoggingSysIdResult& sysid, int main_h, CoggingPassContext& ctx);
 	bool returnToCenter(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, const char** err);
 };
 
