@@ -19,7 +19,6 @@
 namespace {
 	constexpr uint32_t REVOLUTION_TIME_MS = COGGING_CALIB_TIME_PER_REV_S * 1500;
 	constexpr uint32_t BREAKOUT_STEP_MS = 50;
-	constexpr uint32_t SYSID_J_PULSE_MS = 120;
 	constexpr uint32_t VAL_TOTAL_DURATION_MS = 2500;
 	constexpr uint32_t COGGING_WARMUP_MS = 1500;
 }
@@ -260,11 +259,11 @@ bool TMC4671CoggingCalibrator::identifyEncoder(CoggingEncoderProfile& enc, const
 }
 
 // ============================================================================
-// Step 2/4: Physical System Identification (Breakout, 2-Speed Friction, Inertia)
+// Step 2/4: Physical System Identification (Breakout, Differential Inertia, 2-Speed Friction)
 // ============================================================================
 
 bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, const char** err) {
-	broadcastLog(0, "STEP 2/4: Physical System Identification (2-Speed Friction + Dual-Dir Inertia)...");
+	broadcastLog(0, "STEP 2/4: Physical System Identification (Differential Inertia + 2-Speed Friction)...");
 
 	sysid.max_test_torque = tmc.bangInitPower > 0 ? (float)tmc.bangInitPower * 0.8f : 2000.0f;
 	float starting_torque = tmc.bangInitPower > 0 ? clip<float, float>((float)tmc.bangInitPower * 0.01f, 30.0f, 60.0f) : 50.0f;
@@ -310,114 +309,230 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	sysid.dynamic_friction = clip<float, float>(breakout_torque * 0.7f, 20.0f, sysid.max_test_torque * 0.7f);
 	sysid.B_phys = 0.0f;
 
-	// --- Step 2.2: Provisional Differential Inertia J in the angle domain (rolling start, Action 1) ---
+	// --- Step 2.2: Provisional Differential Inertia J in the angle domain (rolling start, Action 1 / R5) ---
 	// Two torques T1 < T2 per direction starting from the same rolling speed & angle over the same angular window d_theta.
-	// Energy balance: J = 2*(T2 - T1)*d_theta / (w2_exit^2 - w1_exit^2), cancelling Tc and cogging work.
+	// Generalized energy balance: J = (2*(T2 - T1)*d_theta - B*(Wv2 - Wv1)) / ((w2_out^2 - w2_in^2) - (w1_out^2 - w1_in^2)).
+	// Cogging work cancels in (T2 - T1) because both pulses traverse the exact same angular window.
 	broadcastLog(0, "Step 2.2: Measuring provisional Inertia J (differential angle-domain pulse)...");
 	float t1_min = std::min<float>(breakout_torque * 1.6f, sysid.max_test_torque * 0.45f);
 	float t1_torque = clip<float, float>(sysid.dynamic_friction + 400.0f, t1_min, sysid.max_test_torque * 0.45f);
 	float t2_torque = clip<float, float>(std::max<float>(breakout_torque * 3.5f, t1_torque * 1.8f), t1_torque + 300.0f, sysid.max_test_torque * 0.78f);
 
-	// Choose angular window as integer number of pole-pair periods (~0.10 to 0.15 rev)
 	uint16_t pole_pairs = std::max<uint16_t>(1, tmc.conf.motconf.pole_pairs);
 	float cog_period = 1.0f / (float)pole_pairs;
-	int n_periods = std::max<int>(1, (int)roundf(0.12f / cog_period));
-	float d_theta_turns = clip<float, float>((float)n_periods * cog_period, 0.08f, 0.20f);
+	float d_theta_turns = 0.12f;
 	float d_theta_rad = d_theta_turns * 2.0f * PI;
 	const float roll_vel_turns = 10.0f / 60.0f; // 10 RPM rolling start (above stiction)
+	const float omega_max_rad = (300.0f / 60.0f) * 2.0f * PI; // 300 RPM overspeed safety limit (R5)
+	const float kv_roll = clip<float, float>(kp_sector * 0.08f, 50.0f, 3000.0f);
+
+	// Least-squares linear slope estimator over the last ~2 ms (max 16 samples at up to 8 kHz) — zero EMA lag (R5)
+	constexpr int LS_MAX_N = 16;
+	const int ls_n = clip<int, int>((int)roundf(2000.0f / (float)enc.base_period_us), 4, LS_MAX_N);
+	auto computeLsSlopeRad = [&](const float* pos_ring, const float* t_ring, int count, int head) -> float {
+		int n = std::min<int>(count, ls_n);
+		if (n < 2) return 0.0f;
+		float sum_t = 0.0f, sum_p = 0.0f;
+		int start = (head - n + LS_MAX_N) % LS_MAX_N;
+		float t0 = t_ring[start];
+		for (int k = 0; k < n; k++) {
+			int idx = (start + k) % LS_MAX_N;
+			sum_t += (t_ring[idx] - t0);
+			sum_p += pos_ring[idx];
+		}
+		float mean_t = sum_t / (float)n;
+		float mean_p = sum_p / (float)n;
+		float num = 0.0f, den = 0.0f;
+		for (int k = 0; k < n; k++) {
+			int idx = (start + k) % LS_MAX_N;
+			float dt_k = (t_ring[idx] - t0) - mean_t;
+			float dp_k = pos_ring[idx] - mean_p;
+			num += dt_k * dp_k;
+			den += dt_k * dt_k;
+		}
+		return (den > 1e-12f) ? ((num / den) * 2.0f * PI) : 0.0f;
+	};
 
 	float j_sum = 0.0f;
 	int j_valid_cnt = 0;
 	float base_angle = tmc.getAbsolutePosition();
+	float saved_w_in_rad[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
 	float saved_w_exit_rad[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
 	float saved_vis_work[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
+	float saved_t_used[2][2] = {{t1_torque, t2_torque}, {t1_torque, t2_torque}};
 	bool saved_pulse_ok[2][2] = {{false, false}, {false, false}};
 
 	for (int dir = 0; dir < 2 && !isEstopActive() && tmc.hasPower(); dir++) {
 		float sign = (dir == 0) ? 1.0f : -1.0f;
-		const float pulse_torques[2] = {t1_torque, t2_torque};
+		float pulse_torques[2] = {t1_torque, t2_torque};
 
 		for (int p_idx = 0; p_idx < 2 && !isEstopActive() && tmc.hasPower(); p_idx++) {
-			// Return to base_angle so both pulses traverse the exact same cogging window
-			uint32_t ret_start = HAL_GetTick();
-			float ret_pos = tmc.getAbsolutePosition();
-			uint32_t next_tick = micros();
-			tmc.startCalibTimers(TIM_TMC_ARR);
-			while (fabsf(tmc.getAbsolutePosition() - base_angle) > 0.004f && (HAL_GetTick() - ret_start) < 2500 && !isEstopActive() && tmc.hasPower()) {
-				next_tick += enc.base_period_us;
-				ret_pos += (ret_pos > base_angle) ? (-0.35f * dt_sec) : (0.35f * dt_sec);
-				float cmd = clip<float, float>((ret_pos - tmc.getAbsolutePosition()) * kp_sector, -sysid.max_test_torque * 0.6f, sysid.max_test_torque * 0.6f);
-				tmc.applySafeTorque(cmd);
-				refreshWatchdog();
-				waitNextTick(next_tick);
-			}
-			tmc.stopCalibTimers();
-			tmc.applySafeTorque(0);
-			if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
-			if (!safeDelay(120)) { *err = "Abort: Emergency stop engaged"; return false; }
-
-			// Rolling start: bring rotor to roll_vel_turns in the pulse direction for 250 ms
-			uint32_t roll_start = HAL_GetTick();
-			float roll_target = tmc.getAbsolutePosition();
-			next_tick = micros();
-			tmc.startCalibTimers(TIM_TMC_ARR);
-			while ((HAL_GetTick() - roll_start) < 250 && !isEstopActive() && tmc.hasPower()) {
-				next_tick += enc.base_period_us;
-				roll_target += sign * roll_vel_turns * dt_sec;
-				float cur_p = tmc.getAbsolutePosition();
-				float cmd = clip<float, float>((roll_target - cur_p) * kp_sector + sign * breakout_torque * 0.6f, -sysid.max_test_torque * 0.6f, sysid.max_test_torque * 0.6f);
-				tmc.applySafeTorque(cmd);
-				refreshWatchdog();
-				waitNextTick(next_tick);
-			}
-			if (isEstopActive()) { tmc.stopCalibTimers(); tmc.applySafeTorque(0); *err = "Abort: Emergency stop engaged"; return false; }
-
-			// Apply constant torque pulse over d_theta_turns and measure exit velocity
-			float pulse_start_pos = tmc.getAbsolutePosition();
-			float prev_p = pulse_start_pos;
-			uint32_t prev_us = micros();
-			uint32_t pulse_start_us = prev_us;
-			float vel_filt_rad = sign * roll_vel_turns * 2.0f * PI;
-			float int_w_dtheta = 0.0f;
-			bool reached = false;
-
-			tmc.applySafeTorque(sign * pulse_torques[p_idx]);
-			while ((micros() - pulse_start_us) < 600000 && !isEstopActive() && tmc.hasPower()) {
-				next_tick += enc.base_period_us;
-				uint32_t now_us = micros();
-				float cur_p = tmc.getAbsolutePosition();
-				float dp = cur_p - prev_p;
-				float dt_step = (float)(now_us - prev_us) / 1000000.0f;
-				if (dt_step > 1e-6f) {
-					float w_inst = (dp / dt_step) * 2.0f * PI;
-					vel_filt_rad += 0.35f * (w_inst - vel_filt_rad);
-					int_w_dtheta += fabsf(vel_filt_rad) * fabsf(dp) * 2.0f * PI;
+			bool retried_t2 = false;
+			while (true) {
+				// Return to base_angle so both pulses traverse the exact same cogging window
+				uint32_t ret_start = HAL_GetTick();
+				float ret_pos = tmc.getAbsolutePosition();
+				float prev_ret_p = ret_pos;
+				uint32_t next_tick = micros();
+				tmc.startCalibTimers(TIM_TMC_ARR);
+				while (fabsf(tmc.getAbsolutePosition() - base_angle) > 0.004f && (HAL_GetTick() - ret_start) < 2500 && !isEstopActive() && tmc.hasPower()) {
+					next_tick += enc.base_period_us;
+					float cur_p = tmc.getAbsolutePosition();
+					float step_dir = (ret_pos > base_angle) ? -0.35f : 0.35f;
+					ret_pos += step_dir * dt_sec;
+					float raw_v = (cur_p - prev_ret_p) / dt_sec;
+					prev_ret_p = cur_p;
+					float cmd = clip<float, float>((ret_pos - cur_p) * kp_sector + (step_dir - raw_v) * kv_roll,
+						-sysid.max_test_torque * 0.6f, sysid.max_test_torque * 0.6f);
+					tmc.applySafeTorque(cmd);
+					refreshWatchdog();
+					waitNextTick(next_tick);
 				}
-				prev_p = cur_p;
-				prev_us = now_us;
+				tmc.stopCalibTimers();
+				tmc.applySafeTorque(0);
+				if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+				if (!safeDelay(120)) { *err = "Abort: Emergency stop engaged"; return false; }
 
-				if (sign * (cur_p - pulse_start_pos) >= d_theta_turns) {
-					reached = true;
-					break;
+				// Rolling start (R5): P + velocity-damping loop until measured speed is within +-10% of roll_vel_turns for 50 ms
+				float pos_ring[LS_MAX_N] = {0.0f};
+				float t_ring[LS_MAX_N] = {0.0f};
+				int ring_head = 0, ring_cnt = 0;
+				uint32_t roll_start_ms = HAL_GetTick();
+				uint32_t roll_t0_us = micros();
+				float roll_target = tmc.getAbsolutePosition();
+				float prev_roll_p = roll_target;
+				uint32_t in_band_ms = 0;
+				uint32_t in_band_start = 0;
+				bool in_band = false;
+				next_tick = roll_t0_us;
+
+				tmc.startCalibTimers(TIM_TMC_ARR);
+				while ((HAL_GetTick() - roll_start_ms) < 800 && !isEstopActive() && tmc.hasPower()) {
+					next_tick += enc.base_period_us;
+					roll_target += sign * roll_vel_turns * dt_sec;
+					uint32_t now_us = micros();
+					float cur_p = tmc.getAbsolutePosition();
+					float raw_v = (cur_p - prev_roll_p) / dt_sec;
+					prev_roll_p = cur_p;
+
+					pos_ring[ring_head] = cur_p;
+					t_ring[ring_head] = (float)(now_us - roll_t0_us) * 1e-6f;
+					ring_head = (ring_head + 1) % LS_MAX_N;
+					if (ring_cnt < LS_MAX_N) ring_cnt++;
+
+					float cmd = clip<float, float>(
+						(roll_target - cur_p) * kp_sector + (sign * roll_vel_turns - raw_v) * kv_roll + sign * sysid.dynamic_friction,
+						-sysid.max_test_torque * 0.6f, sysid.max_test_torque * 0.6f);
+					tmc.applySafeTorque(cmd);
+
+					if (ring_cnt >= ls_n) {
+						float w_meas_turns = (sign * computeLsSlopeRad(pos_ring, t_ring, ring_cnt, ring_head)) / (2.0f * PI);
+						if (fabsf(w_meas_turns - roll_vel_turns) <= 0.10f * roll_vel_turns) {
+							if (!in_band) { in_band = true; in_band_start = HAL_GetTick(); }
+							in_band_ms = HAL_GetTick() - in_band_start;
+							if (in_band_ms >= 50) break;
+						} else {
+							in_band = false;
+							in_band_ms = 0;
+						}
+					}
+					refreshWatchdog();
+					waitNextTick(next_tick);
 				}
-				refreshWatchdog();
-				waitNextTick(next_tick);
-			}
-			tmc.stopCalibTimers();
-			tmc.applySafeTorque(0);
-			if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+				if (isEstopActive()) { tmc.stopCalibTimers(); tmc.applySafeTorque(0); *err = "Abort: Emergency stop engaged"; return false; }
 
-			if (reached && fabsf(vel_filt_rad) > 0.5f) {
-				saved_w_exit_rad[dir][p_idx] = fabsf(vel_filt_rad);
-				saved_vis_work[dir][p_idx] = int_w_dtheta;
-				saved_pulse_ok[dir][p_idx] = true;
+				// Entry speed measured with the exact same 2 ms LS slope estimator as exit speed
+				float w_in_rad = fabsf(computeLsSlopeRad(pos_ring, t_ring, ring_cnt, ring_head));
+				if (w_in_rad < 0.2f) w_in_rad = roll_vel_turns * 2.0f * PI;
+
+				// Apply constant torque pulse over d_theta_turns and measure exit velocity (with omega_max guard)
+				float pulse_start_pos = tmc.getAbsolutePosition();
+				float prev_p = pulse_start_pos;
+				uint32_t pulse_start_us = micros();
+				float int_w_dtheta = 0.0f;
+				bool reached = false;
+				bool overspeed = false;
+
+				tmc.applySafeTorque(sign * pulse_torques[p_idx]);
+				while ((micros() - pulse_start_us) < 600000 && !isEstopActive() && tmc.hasPower()) {
+					next_tick += enc.base_period_us;
+					uint32_t now_us = micros();
+					float cur_p = tmc.getAbsolutePosition();
+					float dp = cur_p - prev_p;
+
+					pos_ring[ring_head] = cur_p;
+					t_ring[ring_head] = (float)(now_us - roll_t0_us) * 1e-6f;
+					ring_head = (ring_head + 1) % LS_MAX_N;
+					if (ring_cnt < LS_MAX_N) ring_cnt++;
+
+					float w_ls_rad = fabsf(computeLsSlopeRad(pos_ring, t_ring, ring_cnt, ring_head));
+					int_w_dtheta += w_ls_rad * fabsf(dp) * 2.0f * PI;
+					prev_p = cur_p;
+
+					if (w_ls_rad > omega_max_rad) {
+						overspeed = true;
+						break;
+					}
+					if (sign * (cur_p - pulse_start_pos) >= d_theta_turns) {
+						reached = true;
+						break;
+					}
+					refreshWatchdog();
+					waitNextTick(next_tick);
+				}
+				float w_exit_rad = fabsf(computeLsSlopeRad(pos_ring, t_ring, ring_cnt, ring_head));
+
+				// R5: Active braking with velocity loop until |w| < roll_vel_turns (limited to 0.6 * max_test_torque)
+				uint32_t brake_start_ms = HAL_GetTick();
+				while ((HAL_GetTick() - brake_start_ms) < 800 && !isEstopActive() && tmc.hasPower()) {
+					next_tick += enc.base_period_us;
+					uint32_t now_us = micros();
+					float cur_p = tmc.getAbsolutePosition();
+					pos_ring[ring_head] = cur_p;
+					t_ring[ring_head] = (float)(now_us - roll_t0_us) * 1e-6f;
+					ring_head = (ring_head + 1) % LS_MAX_N;
+					if (ring_cnt < LS_MAX_N) ring_cnt++;
+
+					float w_cur_turns = computeLsSlopeRad(pos_ring, t_ring, ring_cnt, ring_head) / (2.0f * PI);
+					if (fabsf(w_cur_turns) < roll_vel_turns) break;
+					float brake_cmd = clip<float, float>(-w_cur_turns * kv_roll, -sysid.max_test_torque * 0.6f, sysid.max_test_torque * 0.6f);
+					tmc.applySafeTorque(brake_cmd);
+					refreshWatchdog();
+					waitNextTick(next_tick);
+				}
+				tmc.stopCalibTimers();
+				tmc.applySafeTorque(0);
+				if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+
+				// R5: If T2 aborted on omega_max, retry once with T2 <- 0.7 * T2 (keeping T2 - T1 >= 300)
+				if (overspeed && p_idx == 1 && !retried_t2) {
+					float reduced_t2 = pulse_torques[1] * 0.7f;
+					if (reduced_t2 - pulse_torques[0] >= 300.0f) {
+						pulse_torques[1] = reduced_t2;
+						retried_t2 = true;
+						broadcastLog(0, "J pulse T2 overspeed -> retrying at %.0f Iq", pulse_torques[1]);
+						if (!safeDelay(150)) { *err = "Abort: Emergency stop engaged"; return false; }
+						continue;
+					}
+				}
+
+				if (reached && !overspeed && w_exit_rad > w_in_rad + 0.5f) {
+					saved_w_in_rad[dir][p_idx] = w_in_rad;
+					saved_w_exit_rad[dir][p_idx] = w_exit_rad;
+					saved_vis_work[dir][p_idx] = int_w_dtheta;
+					saved_t_used[dir][p_idx] = pulse_torques[p_idx];
+					saved_pulse_ok[dir][p_idx] = true;
+				}
+				if (!safeDelay(200)) { *err = "Abort: Emergency stop engaged"; return false; }
+				break;
 			}
-			if (!safeDelay(250)) { *err = "Abort: Emergency stop engaged"; return false; }
 		}
 
 		if (saved_pulse_ok[dir][0] && saved_pulse_ok[dir][1]) {
-			float dw2 = (saved_w_exit_rad[dir][1] * saved_w_exit_rad[dir][1]) - (saved_w_exit_rad[dir][0] * saved_w_exit_rad[dir][0]);
-			float dT = t2_torque - t1_torque;
+			float dw2_1 = (saved_w_exit_rad[dir][0] * saved_w_exit_rad[dir][0]) - (saved_w_in_rad[dir][0] * saved_w_in_rad[dir][0]);
+			float dw2_2 = (saved_w_exit_rad[dir][1] * saved_w_exit_rad[dir][1]) - (saved_w_in_rad[dir][1] * saved_w_in_rad[dir][1]);
+			float dw2 = dw2_2 - dw2_1;
+			float dT = saved_t_used[dir][1] - saved_t_used[dir][0];
 			if (dw2 > 1.0f && dT > 50.0f) {
 				j_sum += (2.0f * dT * d_theta_rad) / dw2;
 				j_valid_cnt++;
@@ -452,66 +567,78 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	float f_bw = 10.0f;
 	tuneCascade(f_bw);
 
-	// --- Step 2.3: Steady-state friction separation with tuned cascade (>= 1 s settling, Action 2) ---
-	broadcastLog(0, "Step 2.3: Steady-state friction ID (15 vs 45 RPM, tuned cascade, >=1s settling)...");
+	// --- Step 2.3: Steady-state friction separation with tuned cascade (>= 1 s settling, FWD + BWD, Action 2 / R9) ---
+	broadcastLog(0, "Step 2.3: Steady-state friction ID (15 vs 45 RPM, FWD+BWD, tuned cascade, >=1s settling)...");
 	float mean_trq_speeds[2] = {0.0f, 0.0f};
+	float mean_trq_dir[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
 	constexpr float test_rpms[2] = {15.0f, 45.0f};
 	// Measure over an integer number of pole-pair periods (~0.25 rev) after >= 1.0 s settling
 	int fric_periods = std::max<int>(1, (int)roundf(0.25f / cog_period));
 	float fric_span_turns = clip<float, float>((float)fric_periods * cog_period, 0.15f, 0.50f);
 
 	for (int s_idx = 0; s_idx < 2 && !isEstopActive() && tmc.hasPower(); s_idx++) {
-		float w_turns = test_rpms[s_idx] / 60.0f;
-		float target_p = tmc.getAbsolutePosition();
-		float prev_p = target_p;
-		float b_sum_torque = 0.0f;
-		uint32_t b_samples = 0;
-		uint32_t b_start = HAL_GetTick();
-		uint32_t settle_ms = 1000;
-		uint32_t b_timeout = settle_ms + (uint32_t)((fric_span_turns * 60000.0f) / test_rpms[s_idx]) + 2500;
-		uint32_t next_tick = micros();
-		uint32_t dec_cnt = 0;
-		float iq_cmd = 0.0f;
-		bool measuring = false;
-		float meas_start_pos = 0.0f;
+		const int8_t f_dirs[2] = {1, -1};
+		float dir_trq_sum = 0.0f;
+		int dir_ok = 0;
+		for (int d = 0; d < 2 && !isEstopActive() && tmc.hasPower(); d++) {
+			float dir_sign = (float)f_dirs[d];
+			float w_turns = dir_sign * (test_rpms[s_idx] / 60.0f);
+			float target_p = tmc.getAbsolutePosition();
+			float prev_p = target_p;
+			float b_sum_torque = 0.0f;
+			uint32_t b_samples = 0;
+			uint32_t b_start = HAL_GetTick();
+			uint32_t settle_ms = 1000;
+			uint32_t b_timeout = settle_ms + (uint32_t)((fric_span_turns * 60000.0f) / test_rpms[s_idx]) + 2500;
+			uint32_t next_tick = micros();
+			uint32_t dec_cnt = 0;
+			float iq_cmd = 0.0f;
+			bool measuring = false;
+			float meas_start_pos = 0.0f;
 
-		sysid.ctrl.reset(w_turns);
-		tmc.startCalibTimers(TIM_TMC_ARR);
-		while ((HAL_GetTick() - b_start) < b_timeout && !isEstopActive() && tmc.hasPower()) {
-			next_tick += enc.base_period_us;
-			target_p += w_turns * dt_sec;
-			float cur_p = tmc.getAbsolutePosition();
+			sysid.ctrl.reset(w_turns);
+			tmc.startCalibTimers(TIM_TMC_ARR);
+			while ((HAL_GetTick() - b_start) < b_timeout && !isEstopActive() && tmc.hasPower()) {
+				next_tick += enc.base_period_us;
+				target_p += w_turns * dt_sec;
+				float cur_p = tmc.getAbsolutePosition();
 
-			if (dec_cnt % enc.decimation_ratio == 0) {
-				float err_p = target_p - cur_p;
-				float raw_vel = (cur_p - prev_p) / enc.dt_decimated;
-				prev_p = cur_p;
-				float iq_pid = sysid.ctrl.update(err_p, w_turns, raw_vel, enc.dt_decimated, sysid.max_test_torque);
-				iq_cmd = clip<float, float>(iq_pid + sysid.dynamic_friction, -sysid.max_test_torque, sysid.max_test_torque);
-				tmc.applySafeTorque(iq_cmd);
-			}
-			dec_cnt++;
-
-			if ((HAL_GetTick() - b_start) >= settle_ms) {
-				if (!measuring) {
-					measuring = true;
-					meas_start_pos = cur_p;
+				if (dec_cnt % enc.decimation_ratio == 0) {
+					float err_p = target_p - cur_p;
+					float raw_vel = (cur_p - prev_p) / enc.dt_decimated;
+					prev_p = cur_p;
+					float iq_pid = sysid.ctrl.update(err_p, w_turns, raw_vel, enc.dt_decimated, sysid.max_test_torque);
+					iq_cmd = clip<float, float>(iq_pid + dir_sign * sysid.dynamic_friction, -sysid.max_test_torque, sysid.max_test_torque);
+					tmc.applySafeTorque(iq_cmd);
 				}
-				b_sum_torque += iq_cmd;
-				b_samples++;
-				if ((cur_p - meas_start_pos) >= fric_span_turns) {
-					break;
+				dec_cnt++;
+
+				if ((HAL_GetTick() - b_start) >= settle_ms) {
+					if (!measuring) {
+						measuring = true;
+						meas_start_pos = cur_p;
+					}
+					b_sum_torque += dir_sign * iq_cmd;
+					b_samples++;
+					if (dir_sign * (cur_p - meas_start_pos) >= fric_span_turns) {
+						break;
+					}
 				}
+				refreshWatchdog();
+				waitNextTick(next_tick);
 			}
-			refreshWatchdog();
-			waitNextTick(next_tick);
+			tmc.stopCalibTimers();
+			tmc.applySafeTorque(0);
+			if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+
+			if (b_samples > 0) {
+				mean_trq_dir[s_idx][d] = b_sum_torque / (float)b_samples;
+				dir_trq_sum += mean_trq_dir[s_idx][d];
+				dir_ok++;
+			}
+			if (!safeDelay(200)) { *err = "Abort: Emergency stop engaged"; return false; }
 		}
-		tmc.stopCalibTimers();
-		tmc.applySafeTorque(0);
-		if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
-
-		mean_trq_speeds[s_idx] = (b_samples > 0) ? (b_sum_torque / (float)b_samples) : breakout_torque;
-		if (!safeDelay(250)) { *err = "Abort: Emergency stop engaged"; return false; }
+		mean_trq_speeds[s_idx] = (dir_ok > 0) ? (dir_trq_sum / (float)dir_ok) : breakout_torque;
 	}
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
@@ -520,25 +647,29 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	sysid.B_phys = clip<float, float>((mean_trq_speeds[1] - mean_trq_speeds[0]) / (w2_rad - w1_rad), 0.0f, 1000.0f);
 	sysid.dynamic_friction = clip<float, float>(mean_trq_speeds[0] - (sysid.B_phys * w1_rad), 20.0f, sysid.max_test_torque * 0.7f);
 	float B_scaled = sysid.B_phys * 100.0f;
+	float asym_15 = fabsf(mean_trq_dir[0][0] - mean_trq_dir[0][1]);
+	float asym_45 = fabsf(mean_trq_dir[1][0] - mean_trq_dir[1][1]);
 
-	broadcastLog(0, "Friction ID -> T@15:%.0f T@45:%.0f => Tc:%.0f B_phys:%.2f",
-		mean_trq_speeds[0], mean_trq_speeds[1], sysid.dynamic_friction, sysid.B_phys);
+	broadcastLog(0, "Friction ID -> T@15:%.0f T@45:%.0f => Tc:%.0f B_phys:%.2f (asym:%.0f/%.0f)",
+		mean_trq_speeds[0], mean_trq_speeds[1], sysid.dynamic_friction, sysid.B_phys, asym_15, asym_45);
 
-	// Refine J_phys using the newly identified steady-state B_phys on the saved differential pulse work
+	// Refine J_phys using the newly identified steady-state B_phys on the saved differential pulse work (R5 generalized energy balance)
 	float j_ref_sum = 0.0f;
 	int j_ref_cnt = 0;
 	float max_viscous_ratio = 0.0f;
 	for (int dir = 0; dir < 2; dir++) {
 		if (saved_pulse_ok[dir][0] && saved_pulse_ok[dir][1]) {
-			float dw2 = (saved_w_exit_rad[dir][1] * saved_w_exit_rad[dir][1]) - (saved_w_exit_rad[dir][0] * saved_w_exit_rad[dir][0]);
-			float dT = t2_torque - t1_torque;
+			float dw2_1 = (saved_w_exit_rad[dir][0] * saved_w_exit_rad[dir][0]) - (saved_w_in_rad[dir][0] * saved_w_in_rad[dir][0]);
+			float dw2_2 = (saved_w_exit_rad[dir][1] * saved_w_exit_rad[dir][1]) - (saved_w_in_rad[dir][1] * saved_w_in_rad[dir][1]);
+			float dw2 = dw2_2 - dw2_1;
+			float dT = saved_t_used[dir][1] - saved_t_used[dir][0];
 			if (dw2 > 1.0f && dT > 50.0f) {
 				float net_work = dT * d_theta_rad - sysid.B_phys * (saved_vis_work[dir][1] - saved_vis_work[dir][0]);
 				if (net_work > 0.2f * dT * d_theta_rad) {
 					j_ref_sum += (2.0f * net_work) / dw2;
 					j_ref_cnt++;
 				}
-				float net_t2 = std::max<float>(100.0f, t2_torque - sysid.dynamic_friction);
+				float net_t2 = std::max<float>(100.0f, saved_t_used[dir][1] - sysid.dynamic_friction);
 				float vis_ratio = (sysid.B_phys * saved_w_exit_rad[dir][1]) / net_t2;
 				if (vis_ratio > max_viscous_ratio) max_viscous_ratio = vis_ratio;
 			}
@@ -647,6 +778,7 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 			tmc.calibStartTime = HAL_GetTick();
 			uint32_t next_tick = micros();
 			float prev_actual_pos_f = tmc.getFilteredPosition();
+			float prev_meas_pos_f = prev_actual_pos_f;
 			float prev_vel_turns = target_vel_turns;
 			uint32_t dec_cnt = 0;
 			float iq_cmd = 0.0f;
@@ -664,6 +796,8 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 				if (target_pos_f < 0.0f) target_pos_f += 1.0f;
 
 				float actual_pos_f = tmc.getFilteredPosition();
+				float meas_step = fabsf(tmc.getWrappedError(actual_pos_f, prev_meas_pos_f));
+				prev_meas_pos_f = actual_pos_f;
 
 				if (dec_cnt % enc.decimation_ratio == 0) {
 					float error = tmc.getWrappedError(target_pos_f, actual_pos_f);
@@ -719,7 +853,7 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 					}
 					if (p == 1) buf.fwd_samples++; else buf.bwd_samples++;
 					buf.total_samples++;
-					integrated_distance += fabsf(step);
+					integrated_distance += meas_step;
 				}
 
 				refreshWatchdog();
@@ -835,56 +969,64 @@ bool TMC4671CoggingCalibrator::extractHarmonics(const CoggingDftBuffers& buf, in
 }
 
 // ============================================================================
-// Step 4.2/4: Multi-Speed Ripple Profiling (Tiers 1, 2, 3: 12, 36, 90 RPM)
+// Step 4.2/4: Multi-Speed Ripple Profiling (Tiers 1, 2, 3: 12, 30, 90 RPM)
 // ============================================================================
 
-bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, int main_h, uint16_t max_order, const char** err) {
+bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, CoggingTierBuffers& tierBuf, int main_h, const char** err) {
 	if (main_h == -1 || !tmc.hasPower()) return true;
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
-	// Action 6: Restore 90 RPM top tier with torque headroom check and per-harmonic frequency gate
-	(void)max_order;
+	// Action 6 / R7: 90 RPM top tier with unconditional torque headroom check (skip Tier 3 if no headroom or < 36 RPM)
 	float sum_amp = 0.0f;
 	for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 		sum_amp += tmc.cogging_harmonics[i].amplitude;
 	}
 	float tier3_rpm_cap = 90.0f;
-	float w_90_rad = (tier3_rpm_cap / 60.0f) * 2.0f * PI;
-	float torque_margin_budget = sysid.max_test_torque * 0.85f;
-	// Estimate steady + cogging torque demand at 90 RPM; lower top tier if viscous + cogging approaches torque limit
-	float est_demand = sysid.dynamic_friction + (sysid.B_phys * w_90_rad) + sum_amp;
-	if (est_demand > torque_margin_budget && sysid.B_phys > 1e-3f) {
-		float w_max_rad = std::max<float>(0.0f, (torque_margin_budget - sysid.dynamic_friction - sum_amp) / sysid.B_phys);
-		tier3_rpm_cap = clip<float, float>((w_max_rad * 60.0f) / (2.0f * PI), 36.0f, 90.0f);
+	bool skip_tier3 = false;
+	const float torque_margin_budget = sysid.max_test_torque * 0.85f;
+	const float static_demand = sysid.dynamic_friction + sum_amp;
+	if (static_demand >= torque_margin_budget) {
+		skip_tier3 = true;
+		broadcastLog(0, "Tier 3 skipped: no torque headroom (static %.0f >= budget %.0f)", static_demand, torque_margin_budget);
+	} else if (sysid.B_phys > 1e-3f) {
+		float w_max_rad = (torque_margin_budget - static_demand) / sysid.B_phys;
+		tier3_rpm_cap = std::min<float>(90.0f, (w_max_rad * 60.0f) / (2.0f * PI));
+		if (tier3_rpm_cap < 36.0f) {
+			skip_tier3 = true;
+			broadcastLog(0, "Tier 3 skipped: headroom cap %.1f RPM < 36 RPM", tier3_rpm_cap);
+		}
 	}
-	// Per-harmonic frequency gate: min(0.2 * f_base, 600 Hz)
-	const float f_gate_hz = std::min<float>(0.2f * enc.base_loop_hz, 600.0f);
+
+	// R3: Per-harmonic frequency gate based on decimated PID/accel sample rate and real-time roll-off start
+	const float f_pid_hz = enc.base_loop_hz / (float)enc.decimation_ratio;
+	const float f_rolloff_start = tmc.isExtEncTorqueLoopActive() ? 600.0f : 200.0f;
+	const float f_gate_hz = std::min<float>(0.2f * f_pid_hz, f_rolloff_start);
 
 	const float tier_rpms[3] = {12.0f, 30.0f, tier3_rpm_cap};
 	// Action 7: standardize all tier windows on exactly 1.0 rev FWD + 1.0 rev BWD of measured angle
 	const float tier_revs[3] = {1.0f, 1.0f, 1.0f};
-	broadcastLog(0, "STEP 4.2/4: Multi-Speed Ripple Profiling (Tiers: %.0f, %.0f, %.0f RPM, f_gate: %.0f Hz)...",
-		tier_rpms[0], tier_rpms[1], tier_rpms[2], f_gate_hz);
+	broadcastLog(0, "STEP 4.2/4: Multi-Speed Ripple Profiling (Tiers: %.0f, %.0f, %s RPM, f_gate: %.0f Hz)...",
+		tier_rpms[0], tier_rpms[1], skip_tier3 ? "SKIP" : "90", f_gate_hz);
+	if (!skip_tier3 && tier3_rpm_cap < 89.5f) {
+		broadcastLog(0, "Tier 3 capped to %.1f RPM for torque headroom", tier3_rpm_cap);
+	}
 
 	float reg_num[COGGING_HARMONICS_COUNT] = {0.0f};
-	float reg_den = 0.0f;
+	float reg_den[COGGING_HARMONICS_COUNT] = {0.0f};
 	float tau_lead_sum = 0.0f;
 	int tau_lead_cnt = 0;
 	float tier_dt_sec = (float)enc.base_period_us / 1000000.0f;
 
-	// Action 3: store separate per-tier, per-direction DFTs of u and alpha so we can solve
-	// for self-consistent complex J (gain + delay) across Tiers 0-3.
-	float U_c[3][2][COGGING_HARMONICS_COUNT];
-	float U_s[3][2][COGGING_HARMONICS_COUNT];
-	float A_c[3][2][COGGING_HARMONICS_COUNT];
-	float A_s[3][2][COGGING_HARMONICS_COUNT];
+	// R1: Heap-allocated per-tier, per-direction DFTs of u and alpha
+	auto& U_c = tierBuf.U_c;
+	auto& U_s = tierBuf.U_s;
+	auto& A_c = tierBuf.A_c;
+	auto& A_s = tierBuf.A_s;
 	bool tier_dir_ok[3][2] = {{false, false}, {false, false}, {false, false}};
-	memset(U_c, 0, sizeof(U_c));
-	memset(U_s, 0, sizeof(U_s));
-	memset(A_c, 0, sizeof(A_c));
-	memset(A_s, 0, sizeof(A_s));
+	memset(&tierBuf, 0, sizeof(CoggingTierBuffers));
 
 	for (int t = 0; t < 3 && !isEstopActive() && tmc.hasPower(); t++) {
+		if (t == 2 && skip_tier3) continue;
 		float cur_tier_rpm = tier_rpms[t];
 		float cur_tier_vel = cur_tier_rpm / 60.0f;
 
@@ -1001,48 +1143,118 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	}
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
-	// Solve least-squares for self-consistent real J_hat and encoder/actuation delay residual (complex J = J_re + j*J_im)
-	// Residual equation: U_res - J_hat * A = 0 (since feedforward already applies Tier 0 base vector).
-	// Minimizing sum |U_res - J_hat * A|^2 over all tiers, directions and harmonics gives:
-	//   J_re = sum(Re(U_res * conj(A))) / sum(|A|^2)
-	//   J_im = sum(Im(U_res * conj(A))) / sum(|A|^2)   (signed by direction so delay is consistent across FWD/BWD)
-	float num_jre = 0.0f, num_jim = 0.0f, den_a2 = 0.0f;
-	for (int t = 0; t < 3; t++) {
-		if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
-		float cur_tier_vel = tier_rpms[t] / 60.0f;
-		for (int d = 0; d < 2; d++) {
-			float dir_sign = (d == 0) ? 1.0f : -1.0f;
-			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
-				if (tmc.cogging_harmonics[i].amplitude <= 0.0f) continue;
-				// Action 6: per-harmonic frequency gate k * w <= f_gate_hz
+	// R2 + R4: Unbiased real self-consistent J_hat by mean-removing U and A across valid tiers per (d, k).
+	// Subtracting the mean eliminates the unknown speed-invariant residual R_{d,k} = T_cog - T_comp + friction.
+	float num_j = 0.0f, den_a2 = 0.0f, sum_u2 = 0.0f;
+	for (int d = 0; d < 2; d++) {
+		for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+			if (tmc.cogging_harmonics[i].amplitude <= 0.0f) continue;
+			float mean_uc = 0.0f, mean_us = 0.0f, mean_ac = 0.0f, mean_as = 0.0f;
+			int valid_t = 0;
+			for (int t = 0; t < 3; t++) {
+				if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+				float cur_tier_vel = tier_rpms[t] / 60.0f;
 				if ((float)tmc.cogging_harmonics[i].order * cur_tier_vel > f_gate_hz) continue;
-				float uc = U_c[t][d][i], us = U_s[t][d][i];
-				float ac = A_c[t][d][i], as = A_s[t][d][i];
-				float a2 = ac * ac + as * as;
+				mean_uc += U_c[t][d][i];
+				mean_us += U_s[t][d][i];
+				mean_ac += A_c[t][d][i];
+				mean_as += A_s[t][d][i];
+				valid_t++;
+			}
+			if (valid_t < 2) continue;
+			float inv_n = 1.0f / (float)valid_t;
+			mean_uc *= inv_n; mean_us *= inv_n;
+			mean_ac *= inv_n; mean_as *= inv_n;
+
+			for (int t = 0; t < 3; t++) {
+				if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+				float cur_tier_vel = tier_rpms[t] / 60.0f;
+				if ((float)tmc.cogging_harmonics[i].order * cur_tier_vel > f_gate_hz) continue;
+				float up_c = U_c[t][d][i] - mean_uc;
+				float up_s = U_s[t][d][i] - mean_us;
+				float ap_c = A_c[t][d][i] - mean_ac;
+				float ap_s = A_s[t][d][i] - mean_as;
+				float a2 = ap_c * ap_c + ap_s * ap_s;
 				if (a2 > 1e-4f) {
-					num_jre += (uc * ac + us * as);
-					num_jim += dir_sign * (us * ac - uc * as);
+					num_j += (up_c * ap_c + up_s * ap_s);
 					den_a2 += a2;
+					sum_u2 += (up_c * up_c + up_s * up_s);
 				}
 			}
 		}
 	}
 
 	float J_eff = sysid.J_phys;
-	float J_im_eff = 0.0f;
+	bool j_fit_accepted = false;
 	if (den_a2 > 1.0f) {
-		float j_fit = num_jre / den_a2;
-		// Sanity bound: accept self-consistent J within [0.3x, 1.5x] of SysID J_phys
+		float j_fit = num_j / den_a2;
+		float j_ratio = j_fit / std::max<float>(1e-4f, sysid.J_phys);
 		if (j_fit > sysid.J_phys * 0.3f && j_fit < sysid.J_phys * 1.5f) {
 			J_eff = j_fit;
-			J_im_eff = num_jim / den_a2;
-			broadcastLog(0, "Self-consistent J fit -> J_eff:%.1f (SysID J:%.1f, ratio:%.2f, J_im:%.2f)",
-				J_eff * 100.0f, sysid.J_phys * 100.0f, J_eff / std::max<float>(1e-4f, sysid.J_phys), J_im_eff * 100.0f);
-			sysid.J_phys = J_eff;
+			j_fit_accepted = true;
+			// Compute normalized fit residual sum |U' - J_eff * A'|^2 / sum |U'|^2 and 1-D latency scan (R4)
+			float best_res = 1e30f;
+			float best_delta_s = 0.0f;
+			float zero_delta_res = 0.0f;
+			for (int step = 0; step <= 20; step++) {
+				float delta_s = (float)step * 0.000025f; // 0..500 us in 25 us steps
+				float res_sum = 0.0f;
+				for (int d = 0; d < 2; d++) {
+					float dir_sign = (d == 0) ? 1.0f : -1.0f;
+					for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+						if (tmc.cogging_harmonics[i].amplitude <= 0.0f) continue;
+						float mean_uc = 0.0f, mean_us = 0.0f, mean_ac = 0.0f, mean_as = 0.0f;
+						int valid_t = 0;
+						for (int t = 0; t < 3; t++) {
+							if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+							float cur_tier_vel = tier_rpms[t] / 60.0f;
+							if ((float)tmc.cogging_harmonics[i].order * cur_tier_vel > f_gate_hz) continue;
+							mean_uc += U_c[t][d][i]; mean_us += U_s[t][d][i];
+							mean_ac += A_c[t][d][i]; mean_as += A_s[t][d][i];
+							valid_t++;
+						}
+						if (valid_t < 2) continue;
+						float inv_n = 1.0f / (float)valid_t;
+						mean_uc *= inv_n; mean_us *= inv_n;
+						mean_ac *= inv_n; mean_as *= inv_n;
+						for (int t = 0; t < 3; t++) {
+							if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
+							float cur_tier_vel = tier_rpms[t] / 60.0f;
+							if ((float)tmc.cogging_harmonics[i].order * cur_tier_vel > f_gate_hz) continue;
+							float up_c = U_c[t][d][i] - mean_uc;
+							float up_s = U_s[t][d][i] - mean_us;
+							float ap_c = A_c[t][d][i] - mean_ac;
+							float ap_s = A_s[t][d][i] - mean_as;
+							float phi = -dir_sign * 2.0f * PI * (float)tmc.cogging_harmonics[i].order * cur_tier_vel * delta_s;
+							float c_p = cosf(phi), s_p = sinf(phi);
+							float ra_c = ap_c * c_p - ap_s * s_p;
+							float ra_s = ap_c * s_p + ap_s * c_p;
+							float ec = up_c - J_eff * ra_c;
+							float es = up_s - J_eff * ra_s;
+							res_sum += ec * ec + es * es;
+						}
+					}
+				}
+				if (step == 0) zero_delta_res = res_sum;
+				if (res_sum < best_res) {
+					best_res = res_sum;
+					best_delta_s = delta_s;
+				}
+			}
+			float norm_res = (sum_u2 > 1e-4f) ? (zero_delta_res / sum_u2) : 0.0f;
+			// R2: Do NOT overwrite sysid.J_phys; use J_eff only for tier reconstruction and phase-lead extraction
+			broadcastLog(0, "Self-consistent J fit -> J_eff:%.1f (SysID J:%.1f, ratio:%.2f, res:%.2f, lat:%.0fus)",
+				J_eff * 100.0f, sysid.J_phys * 100.0f, j_ratio, norm_res, best_delta_s * 1e6f);
+		} else {
+			broadcastLog(0, "J fit rejected (out of range, ratio:%.2f, J_fit:%.1f vs SysID:%.1f)",
+				j_ratio, j_fit * 100.0f, sysid.J_phys * 100.0f);
 		}
+	} else {
+		broadcastLog(0, "J fit rejected (low excitation, den_a2:%.2f)", den_a2);
 	}
+	(void)j_fit_accepted;
 
-	// Reconstruct tier amplitudes and phase-lead using self-consistent complex J_eff
+	// Reconstruct tier amplitudes and phase-lead using real J_eff (R4: no J_im)
 	for (int t = 0; t < 3; t++) {
 		if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
 		float cur_tier_rpm = tier_rpms[t];
@@ -1052,15 +1264,12 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		memset(tier_amps_dir, 0, sizeof(tier_amps_dir));
 
 		for (int d = 0; d < 2; d++) {
-			float dir_sign = (d == 0) ? 1.0f : -1.0f;
 			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 				float base_a = tmc.cogging_harmonics[i].amplitude;
 				if (base_a <= 0.0f) continue;
 				float base_p = tmc.cogging_harmonics[i].phase;
-				float ac = A_c[t][d][i], as = A_s[t][d][i];
-				// Subtract complex J_eff * A: (J_re + j*dir_sign*J_im) * (ac + j*as)
-				float re_res = U_c[t][d][i] - (J_eff * ac - dir_sign * J_im_eff * as);
-				float im_res = U_s[t][d][i] - (J_eff * as + dir_sign * J_im_eff * ac);
+				float re_res = U_c[t][d][i] - J_eff * A_c[t][d][i];
+				float im_res = U_s[t][d][i] - J_eff * A_s[t][d][i];
 				float re_tot = (base_a * sinf(base_p)) + re_res;
 				float im_tot = (base_a * cosf(base_p)) + im_res;
 				tier_amps_dir[d][i] = sqrtf(re_tot * re_tot + im_tot * im_tot);
@@ -1076,13 +1285,20 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		float ds = s_val - s0;
 		float main_amp_tier = 0.5f * (tier_amps_dir[0][main_h] + tier_amps_dir[1][main_h]);
 		bool tier_outlier = (main_amp_tier > tmc.cogging_harmonics[main_h].amplitude * 1.8f);
+		uint8_t gated_out_cnt = 0;
+		for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+			if (tmc.cogging_harmonics[i].amplitude > 0.0f &&
+				((float)tmc.cogging_harmonics[i].order * cur_tier_vel > f_gate_hz)) {
+				gated_out_cnt++;
+			}
+		}
 		if (!tier_outlier) {
-			reg_den += ds * ds;
 			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 				if (tmc.cogging_harmonics[i].amplitude > 0.0f &&
 					((float)tmc.cogging_harmonics[i].order * cur_tier_vel <= f_gate_hz)) {
 					float amp_tier = 0.5f * (tier_amps_dir[0][i] + tier_amps_dir[1][i]);
 					reg_num[i] += ds * (amp_tier - tmc.cogging_harmonics[i].amplitude);
+					reg_den[i] += ds * ds;
 				}
 			}
 			if (t >= 1 && ((float)tmc.cogging_harmonics[main_h].order * cur_tier_vel <= f_gate_hz)) {
@@ -1098,16 +1314,18 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 				}
 			}
 		}
-		broadcastLog(0, "Tier %d (%.0f RPM, %.0f rev, S=%.2f) -> H%u Amp: %.1f (base %.1f)%s",
-			t + 1, cur_tier_rpm, tier_revs[t], s_val, tmc.cogging_harmonics[main_h].order, main_amp_tier, tmc.cogging_harmonics[main_h].amplitude,
+		broadcastLog(0, "Tier %d (%.0f RPM, %.0f rev, S=%.2f, gated:%u) -> H%u Amp: %.1f (base %.1f)%s",
+			t + 1, cur_tier_rpm, tier_revs[t], s_val, gated_out_cnt, tmc.cogging_harmonics[main_h].order, main_amp_tier, tmc.cogging_harmonics[main_h].amplitude,
 			tier_outlier ? " [IGNORED]" : "");
 	}
 
-	// Action 5/9: keep speed_delta = 0 until field logs confirm residual speed dependence; log diagnostic fit on (S_m - S_0).
+	// Action 5/9 & R6/R9: keep speed_delta = 0 until field logs confirm residual speed dependence;
+	// use per-harmonic reg_den[i]. Note (R6): if speed_delta is later enabled, re-base A0' = A0 - delta * S0
+	// so real-time A0' + delta * S(w) matches A0 + delta * (S(w) - S0).
 	int16_t diag_main_delta = 0;
-	if (reg_den > 1e-4f && tmc.cogging_harmonics[main_h].amplitude > 0.0f) {
+	if (reg_den[main_h] > 1e-4f && tmc.cogging_harmonics[main_h].amplitude > 0.0f) {
 		float base_a = tmc.cogging_harmonics[main_h].amplitude;
-		float delta_max = clip<float, float>(reg_num[main_h] / reg_den, -base_a * 0.3f, base_a * 0.5f);
+		float delta_max = clip<float, float>(reg_num[main_h] / reg_den[main_h], -base_a * 0.3f, base_a * 0.5f);
 		diag_main_delta = (int16_t)clip<float, float>(delta_max, -15000.0f, 15000.0f);
 	}
 	for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
@@ -1279,39 +1497,61 @@ bool TMC4671CoggingCalibrator::returnToCenter(const CoggingEncoderProfile& enc, 
 	broadcastLog(0, "Return to center: Start pos = %.3f turns", actual_pos_f);
 
 	float target_pos_f = actual_pos_f;
-	// Action 10: return to center at 20-30 RPM to reduce calibration duration
-	float ret_rpm_mag = clip<float, float>(std::max<float>(enc.calib_rpm * 3.0f, 24.0f), 20.0f, 30.0f);
-	float target_rpm = (actual_pos_f > 0.0f) ? -ret_rpm_mag : ret_rpm_mag;
-	float ret_vel_turns = target_rpm / 60.0f;
-	float ret_dt_sec = (float)enc.base_period_us / 1000000.0f;
+	// Action 10 / R8: trapezoidal velocity profile (20-30 RPM max, a_max = 1.0 rev/s^2) with speed-settled exit & 200 ms hold
+	const float ret_rpm_mag = clip<float, float>(std::max<float>(enc.calib_rpm * 3.0f, 24.0f), 20.0f, 30.0f);
+	const float v_max_turns = ret_rpm_mag / 60.0f;
+	const float a_max_turns = 1.0f; // 1.0 rev/s^2 deceleration limit
+	const float ret_dt_sec = (float)enc.base_period_us / 1000000.0f;
 	float ret_prev_pos = actual_pos_f;
+	float cur_vel_meas = 0.0f;
 	uint32_t ret_dec_cnt = 0;
-	sysid.ctrl.reset(ret_vel_turns);
+	sysid.ctrl.reset(0.0f);
 
 	float distance_turns = fabsf(actual_pos_f);
-	uint32_t dynamic_timeout_ms = (uint32_t)((distance_turns * 60000.0f) / ret_rpm_mag) + 5000;
+	uint32_t dynamic_timeout_ms = (uint32_t)((distance_turns * 60000.0f) / ret_rpm_mag) + 6000;
 	uint32_t return_start = HAL_GetTick();
+	uint32_t settled_start = 0;
+	bool settled = false;
 	uint32_t next_tick = micros();
 
 	tmc.startCalibTimers(TIM_TMC_ARR);
-	while (fabsf(actual_pos_f) > 0.005f && !isEstopActive() && tmc.hasPower()) {
+	while (!isEstopActive() && tmc.hasPower()) {
 		next_tick += enc.base_period_us;
-		target_pos_f += ret_vel_turns * ret_dt_sec;
-		if (target_rpm < 0 && target_pos_f < 0.0f) target_pos_f = 0.0f;
-		if (target_rpm > 0 && target_pos_f > 0.0f) target_pos_f = 0.0f;
-
 		actual_pos_f = tmc.getAbsolutePosition();
+
+		// Trapezoidal deceleration profile toward 0.0
+		float rem_dist = fabsf(target_pos_f);
+		float v_mag = std::min<float>(v_max_turns, sqrtf(2.0f * a_max_turns * rem_dist));
+		float cur_ref_vel = (target_pos_f > 0.0f) ? -v_mag : ((target_pos_f < 0.0f) ? v_mag : 0.0f);
+		float prev_target = target_pos_f;
+		target_pos_f += cur_ref_vel * ret_dt_sec;
+		if ((prev_target > 0.0f && target_pos_f < 0.0f) || (prev_target < 0.0f && target_pos_f > 0.0f)) {
+			target_pos_f = 0.0f;
+			cur_ref_vel = 0.0f;
+		}
+
 		if (ret_dec_cnt % enc.decimation_ratio == 0) {
 			float error = target_pos_f - actual_pos_f;
-			float raw_vel = (actual_pos_f - ret_prev_pos) / enc.dt_decimated;
+			cur_vel_meas = (actual_pos_f - ret_prev_pos) / enc.dt_decimated;
 			ret_prev_pos = actual_pos_f;
-			float cur_ref_vel = (target_pos_f == 0.0f) ? 0.0f : ret_vel_turns;
-			float iq_pid = sysid.ctrl.update(error, cur_ref_vel, raw_vel, enc.dt_decimated, sysid.max_test_torque);
+			float iq_pid = sysid.ctrl.update(error, cur_ref_vel, cur_vel_meas, enc.dt_decimated, sysid.max_test_torque);
 			float iq_ff = ((cur_ref_vel > 0.0f) ? sysid.dynamic_friction : ((cur_ref_vel < 0.0f) ? -sysid.dynamic_friction : 0.0f))
 				+ (sysid.B_phys * 2.0f * PI * cur_ref_vel);
 			tmc.applySafeTorque(clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque));
 		}
 		ret_dec_cnt++;
+
+		// Exit when |pos| < 0.005 rev AND |w| < 0.02 rev/s for 100 ms, then hold 200 ms (300 ms total) before releasing torque
+		if (fabsf(actual_pos_f) < 0.005f && fabsf(cur_vel_meas) < 0.02f) {
+			if (!settled) {
+				settled = true;
+				settled_start = HAL_GetTick();
+			} else if ((HAL_GetTick() - settled_start) >= 300) {
+				break;
+			}
+		} else {
+			settled = false;
+		}
 
 		refreshWatchdog();
 		if (HAL_GetTick() - return_start > dynamic_timeout_ms) {
@@ -1336,6 +1576,8 @@ void TMC4671CoggingCalibrator::run() {
 	const char* errorMessage = nullptr;
 	char errBuf[128] = {0};
 	CoggingDftBuffers dftBuf;
+	CoggingTierBuffers* tierBuf = nullptr;
+	static_assert(CoggingTierBuffers::NUM_HARMONICS == COGGING_HARMONICS_COUNT, "CoggingTierBuffers size mismatch");
 
 	tmc.prevCalibMode = tmc.getMotionMode();
 	TMC4671PIDConf prevPids = tmc.curPids;
@@ -1358,17 +1600,18 @@ void TMC4671CoggingCalibrator::run() {
 	tmc.curFilters.flux.params.enable = false;
 	tmc.setBiquadFlux(tmc.curFilters.flux);
 
-	// 1. Allocate DFT accumulators on FreeRTOS heap
+	// 1. Allocate DFT accumulators & multi-speed tier buffers on FreeRTOS heap
 	dftBuf.iq_acc_cos = (float*)pvPortMalloc(COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 	dftBuf.iq_acc_sin = (float*)pvPortMalloc(COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 	dftBuf.iq_fwd_cos = (float*)pvPortMalloc(COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 	dftBuf.iq_fwd_sin = (float*)pvPortMalloc(COGGING_CALIB_DFT_HARMONICS * sizeof(float));
+	tierBuf = (CoggingTierBuffers*)pvPortMalloc(sizeof(CoggingTierBuffers));
 #ifdef COGGING_CALIB_ENABLE_ID_DIAG
 	dftBuf.id_acc_cos = (float*)pvPortMalloc(COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 	dftBuf.id_acc_sin = (float*)pvPortMalloc(COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 #endif
 
-	if (!dftBuf.iq_acc_cos || !dftBuf.iq_acc_sin || !dftBuf.iq_fwd_cos || !dftBuf.iq_fwd_sin
+	if (!dftBuf.iq_acc_cos || !dftBuf.iq_acc_sin || !dftBuf.iq_fwd_cos || !dftBuf.iq_fwd_sin || !tierBuf
 #ifdef COGGING_CALIB_ENABLE_ID_DIAG
 		|| !dftBuf.id_acc_cos || !dftBuf.id_acc_sin
 #endif
@@ -1381,6 +1624,7 @@ void TMC4671CoggingCalibrator::run() {
 	memset(dftBuf.iq_acc_sin, 0, COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 	memset(dftBuf.iq_fwd_cos, 0, COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 	memset(dftBuf.iq_fwd_sin, 0, COGGING_CALIB_DFT_HARMONICS * sizeof(float));
+	memset(tierBuf, 0, sizeof(CoggingTierBuffers));
 #ifdef COGGING_CALIB_ENABLE_ID_DIAG
 	memset(dftBuf.id_acc_cos, 0, COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 	memset(dftBuf.id_acc_sin, 0, COGGING_CALIB_DFT_HARMONICS * sizeof(float));
@@ -1411,7 +1655,7 @@ void TMC4671CoggingCalibrator::run() {
 			if (!validateTracking(enc, sysid, errBuf, sizeof(errBuf), &errorMessage)) goto cleanup;
 			if (!acquireTier0Dft(enc, sysid, dftBuf, &errorMessage))                  goto cleanup;
 			if (!extractHarmonics(dftBuf, main_h, max_order, &errorMessage))          goto cleanup;
-			if (!profileMultiSpeedRipple(enc, sysid, main_h, max_order, &errorMessage)) goto cleanup;
+			if (!profileMultiSpeedRipple(enc, sysid, *tierBuf, main_h, &errorMessage)) goto cleanup;
 			if (!calibrateScale(enc, sysid, main_h, &errorMessage))                   goto cleanup;
 
 			tmc.saveCoggingTable();
@@ -1441,6 +1685,7 @@ cleanup:
 	if (dftBuf.iq_acc_sin) vPortFree(dftBuf.iq_acc_sin);
 	if (dftBuf.iq_fwd_cos) vPortFree(dftBuf.iq_fwd_cos);
 	if (dftBuf.iq_fwd_sin) vPortFree(dftBuf.iq_fwd_sin);
+	if (tierBuf) vPortFree(tierBuf);
 #ifdef COGGING_CALIB_ENABLE_ID_DIAG
 	if (dftBuf.id_acc_cos) vPortFree(dftBuf.id_acc_cos);
 	if (dftBuf.id_acc_sin) vPortFree(dftBuf.id_acc_sin);

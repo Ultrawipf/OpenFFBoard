@@ -10,7 +10,7 @@ Direct-drive motors used with OpenFFBoard span two orders of magnitude in rotor 
 
 | Physical Characteristic | **Heavy Industrial Servos**<br>*(e.g., MiGe 130ST-M10010 / M15015)* | **Small Direct-Drive / Gimbal / Outrunners**<br>*(e.g., K52G, Hoverboard, 60ST/80ST)* | **Hybrid Stepper Motors**<br>*(e.g., NEMA 23 / NEMA 34)* | **Low-Cogging / Skewed Servos**<br>*(e.g., Kollmorgen AKM, Tamagawa)* |
 | :--- | :--- | :--- | :--- | :--- |
-| **Rotor Inertia ($J$)** | **Very High** ($J_{tmc} \approx 250\text{–}1500$; M15015 measured at 400 by the pulse method, likely over-estimated — see §11.2) | **Very Low** ($J_{tmc} \approx 15\text{–}120$) | **Low–Medium** ($J_{tmc} \approx 40\text{–}250$), near-zero viscous damping | **Medium–High** ($J_{tmc} \approx 200\text{–}800$) |
+| **Rotor Inertia ($J$)** | **Very High** ($J_{tmc} \approx 250\text{–}1500$; M15015 measured at 400 by the former single-pulse method, likely over-estimated — see §11.2) | **Very Low** ($J_{tmc} \approx 15\text{–}120$) | **Low–Medium** ($J_{tmc} \approx 40\text{–}250$), near-zero viscous damping | **Medium–High** ($J_{tmc} \approx 200\text{–}800$) |
 | **Pole Pairs ($P$) & Slots ($N_s$)** | $P = 4\text{–}5$, $N_s = 12\text{–}15$ | $P = 7\text{–}15$, $N_s = 12\text{–}36$ | **$P = 50$** (100 poles) | $P = 4\text{–}6$, skewed stator/rotor |
 | **Dominant Harmonic Orders ($k$)** | Low spatial orders ($k = 12, 15, 24, 30, 36$) | Mid/High orders ($k = 14, 21, 24, 36, 42, 72$) | Very high orders ($k = 50, 100$) | Low detent cogging; load/speed ripple at $k = 6P, 12P$ |
 | **Cogging Acceleration Ratio ($\frac{T_{cog}}{J}$)** | **Low** — Rotor mass naturally low-pass filters cogging pulses | **Critical ($10\times\text{–}50\times$ higher)** — Each slot tooth induces violent instantaneous acceleration ($\alpha = T_{cog}/J$) | **Critical & Resonant** — Magnetic tooth stiffness ($k \cdot A_k$) creates a mass-spring resonance | **Low** — Dominated by Back-EMF & eddy-current ripple at speed |
@@ -20,7 +20,7 @@ Direct-drive motors used with OpenFFBoard span two orders of magnitude in rotor 
 At the nominal slow calibration speed (**3.0 RPM** = 20 s/rev), a light rotor stores negligible kinetic energy. When approaching a magnetic tooth of stiffness $K_{cog} = k \cdot A_k$, the rotor decelerates rapidly toward $0\text{ RPM}$ and locks into **magnetic stick-slip**.
 * A pure position PI controller ($K_d = 0$) driving a double-integrator plant $P_\theta(s) = \frac{1}{J s^2 + B s}$ yields a 3rd-order closed-loop characteristic polynomial $J s^3 + B s^2 + K_p s + K_i = 0$. By the **Routh–Hurwitz criterion**, stability requires $B \cdot K_p > J \cdot K_i$. On low-damping small motors ($B \to 0$), this condition is violated and the rotor oscillates violently.
 * Furthermore, if Coulomb dry friction $T_C$ is not separated from viscous damping $B$, the over-estimated $B$ term subtracted in $K_p = 2\zeta\omega_n J - B$ drives $K_p$ negative (clamping it to the floor) on small motors where $T_C / J$ is large.
-* **Solution**: Separate $T_C$ and $B_{phys}$ across two speeds over the **exact same angular sector**, compute $J_{phys}$ from the **net torque** $(T_{pulse} - T_C)$, and control the motor with a **Cascade Position + Active Velocity Damping ($K_p, K_v, K_i$) controller with conditional Anti-Windup**.
+* **Solution**: Measure $J_{phys}$ with a **differential rolling torque pulse** in which $T_C$ and cogging work cancel. Then separate $T_C$ and $B_{phys}$ from **steady-state** torque at two speeds, with the tuned controller. Control the motor with a **Cascade Position + Active Velocity Damping ($K_p, K_v, K_i$) controller with conditional Anti-Windup**. See §2 Step 2 for the current sequence; the former "same-sector friction + net-torque pulse" method is analyzed in §11.2.
 
 ---
 
@@ -37,13 +37,16 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
 
 2.  **Step 2 — Physical System Identification (SysID) & Cascade Controller Tuning**:
     *   **Step 2.1 — Fine Static Friction (Breakout)** *(fix `181ede54`)*: Ramps torque from `clip(0.01 * bangInitPower, 30, 60)` (fallback `50`) in fine `+25 count` increments below 250 (`+50` below 500, `+100` above) so low-friction direct-drive motors do not immediately break loose at the first step.
-    *   **Step 2.2 — Two-Speed Friction Separation ($T_C$ vs $B_{phys}$) on the Identical 90° Sector**: Measures mean steady-state torque at **15 RPM** and **45 RPM** while traversing the **exact same 0.25-turn angular sector** $[\theta_{start} + 0.05,\ \theta_{start} + 0.30]$. Because both passes integrate over the exact same physical angle, local cogging and asymmetric steering wheel gravitational imbalance cancel out identically in the difference:
+    *   *Sequence (since `fa9ef25` / `98194ea`, §11.7 actions 1–2)*: provisional $J$ (2.2) → provisional cascade tuning → steady-state friction (2.3) → $J$ refinement with the measured $B$ → final cascade tuning (2.4). The step numbers below follow the code logs. Before these commits, Step 2.2 was friction and Step 2.3 was inertia; §11.2 analyzes that former method.
+    *   **Step 2.2 — Provisional Differential Inertia ($J_{phys}$, rolling start)** *(`fa9ef25`, action 1)*: for each direction, two torque pulses $T_1 < T_2$ start from the same angle `base_angle` after a 250 ms rolling start at 10 RPM. Each pulse is held over the same angular window $\Delta\theta$ (≈ 0.12 rev, clipped to $[0.08, 0.20]$ rev), and the exit speed is measured:
+        $$J = \frac{2\,(T_2 - T_1)\,\Delta\theta}{\omega_{2,exit}^2 - \omega_{1,exit}^2}$$
+        $T_C$ and the cogging work cancel in the difference. Provisional friction prior: $T_C \leftarrow 0.7 \cdot T_{breakout}$, $B \leftarrow 0$.
+        *   *Known defects (see §11.9 R5)*: the entry speed is assumed, not measured; the exit speed comes from a lagging EMA; there is no active braking after the pulse.
+    *   **Step 2.3 — Steady-State Friction Separation ($T_C$ vs $B_{phys}$)** *(`98194ea`, action 2)*: with the provisionally tuned cascade (feedforward $T_C$ prior), the mean torque is measured at **15 RPM** and **45 RPM** after **1.0 s settling**, over an integer number of pole-pair periods (≈ 0.25 rev, clipped to $[0.15, 0.50]$ rev):
         $$B_{phys} = \text{clip}\left(\frac{\bar{T}_{45} - \bar{T}_{15}}{\omega_{45} - \omega_{15}},\ 0,\ 1000\right), \qquad T_C = \bar{T}_{15} - B_{phys} \cdot \omega_{15}$$
-        *   *Known limitation (see §11.2.3)*: the sector is tracked by a pure P loop (`kp_sector`) whose settling time can exceed the sector entry delay at 45 RPM, so $\bar{T}_{45}$ may still contain accelerating torque $J\alpha$ and over-estimate $B_{phys}$.
-    *   **Step 2.3 — Dual-Direction Mechanical Inertia ($J_{phys}$)** *(fix `181ede54`)*: Applies a strong torque pulse (`clip(3.5 * T_breakout, min(T_C + 700, 0.75 * T_max), 0.75 * T_max)`) in both `+1` and `-1` directions (max 120 ms, early-exit at 0.20 turns to prevent Back-EMF saturation on light rotors). The larger margin above $T_C$ reduces sensitivity to Coulomb friction or cogging slope bias, averaging `+1` and `-1` cancels local tooth slope, and subtracting $T_C$ isolates the net accelerating torque:
-        $$J_{phys} = \frac{(T_{pulse} - T_C) \cdot \Delta t^2}{2 \cdot \Delta \theta_{rad}}$$
-        *   *Known limitation (see §11.2.2)*: this constant-acceleration model ignores viscous torque $B\omega$ and initial stiction. On heavy servos the pulse reaches ~200 RPM before the 0.20 tr exit, where $B\omega$ is comparable to the net torque, biasing $J_{phys}$ upward.
-    *   **Step 2.4 — Cascade Pole Placement ($K_p, K_v, K_i$) & Conditional Anti-Windup** *(fix `181ede54`, `56ff32fb`)*:
+        $J$ is then refined by subtracting the viscous work $B\,(W_{v,2} - W_{v,1})$ saved during the pulses. A warning is logged if $B\omega_{exit} > 10\,\%$ of the net pulse torque.
+        *   *Known limitation (see §11.9 R9)*: both speeds run forward only, so this step drifts ≈ 1.5 rev and identifies friction in one direction.
+    *   **Step 2.4 — Cascade Pole Placement ($K_p, K_v, K_i$) & Conditional Anti-Windup** *(fix `181ede54`, `56ff32fb`; applied twice since `98194ea`: once with the provisional $J$, $B = 0$, then with the refined $J$ and $B$)*:
         Using homogeneous turn units ($J_{turns} = 2\pi J_{phys}$, $B_{turns} = 2\pi B_{phys}$) and inertia-scaled bandwidth $f_{bw} = \text{clip}(16.5 - 0.0047 \cdot J,\ 6.0,\ 15.0)\text{ Hz}$ ($\omega_n = 2\pi f_{bw}$):
         *   $K_{p,\max} = \min(1.5 \times 10^6,\; 0.25 \cdot J_{turns} / \Delta t_{dec}^2)$, $K_{i,\max} = \min(5.0 \times 10^5,\; 2.5 \cdot K_{p,\max})$ *(fix `56ff32fb`; note the $2.5 \cdot K_{p,\max}$ term is dimensionally inhomogeneous and practically never active, so the effective ceiling is the fixed $5 \times 10^5$ — see §11.3)*
         *   $K_p = \text{clip}(1.6 \cdot \omega_n^2 \cdot J_{turns} \cdot \text{pen},\ 250,\ \max(250, K_{p,\max}))$ *(discrete-stability bounded; avoids artificial 250k saturation on high-inertia servos)*
@@ -57,33 +60,42 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
     *   Clocked strictly at `TIM_TMC_ARR` (4kHz / 250µs or 5kHz / 200µs). Integrates exactly 1.0 revolution Forward and 1.0 revolution Backward after `COGGING_WARMUP_MS`.
     *   **24-Bit FPU Trigonometric Seed (`sinf` / `cosf`)** *(fix `f7709946`)*: Replaces the 512-entry CMSIS LUT (`arm_sin_cos_f32`) with exact IEEE-754 single-precision `sinf(angle_rad)` / `cosf(angle_rad)` for the fundamental harmonic seed before angle-addition recurrence, preserving full 21/22-bit encoder precision (BiSS-C, MT6835, >16-bit ABN) up to H127 without accumulated LUT interpolation drift.
     *   **Consistent Forward Velocity Sign** *(fix `ecfe72e9`)*: Computes wrapped displacement as `getWrappedError(actual_pos_f, prev_actual_pos_f)` (`actual - prev`), ensuring stabilizing active velocity damping ($K_v$) and accurate physical sign for causal inertia subtraction in both Tier 0 and multi-speed passes.
-    *   **Separate FWD/BWD Accumulators**: Instead of summing FWD and BWD into a single accumulator (which attenuates amplitude by $\cos(\delta_k)$ when residual phase lag $\delta_k$ exists), FWD (`iq_fwd_cos/sin`) and BWD (`iq_acc_cos/sin`) are accumulated separately. The true unattenuated magnitude is $A_{k,0} = \frac{1}{2}(|\vec{V}_{k,FWD}| + |\vec{V}_{k,BWD}|)$ and the exact static magnetic phase is the unit-vector bisector between FWD and BWD.
+    *   **Separate FWD/BWD Accumulators, Complex Averaging** *(`24e486e`, action 10)*: FWD (`iq_fwd_cos/sin`) and BWD (`iq_acc_cos/sin`) are accumulated separately, each normalized by its own sample count, then averaged as **complex vectors**: $\vec{A}_{k,0} = \frac{1}{2}(\vec{V}_{k,FWD} + \vec{V}_{k,BWD})$. This cancels direction-dependent position friction. The resulting $\cos(k\omega\tau)$ attenuation from residual lag is negligible at Tier 0. Before `24e486e`, magnitudes and unit vectors were averaged separately (§11.6).
+    *   **Stale encoder-sample diagnostic** *(`24e486e`)*: the Tier 0 log reports `StaleEnc:%`, the share of decimated steps with zero displacement while moving (§11.1.3).
+    *   *Window (see §11.9 R9)*: Tier 0 still stops on 1.0 rev of **commanded** angle, while the tiers and scale passes use measured angle (action 7).
     *   **Causal Real-Time Inertia Subtraction (Why FWD+BWD Addition Cannot Cancel Inertia)**:
         *   By the chain rule, angular acceleration as a function of spatial angle $\theta$ is $\alpha(\theta) = \frac{d\omega}{dt} = \omega \frac{d\omega}{d\theta} = \frac{1}{2}\frac{d(\omega^2)}{d\theta}$.
         *   Because $\alpha(\theta)$ depends on $\omega^2$, it is an **even function of velocity**: it has the **exact same spatial sign in both Forward and Backward passes** (unlike friction, which is odd and cancels in FWD+BWD). Thus, adding FWD and BWD *doubles* inertial artifacts instead of canceling them.
         *   Subtracting $J_{phys} \cdot \alpha$ in real time reconstructs 100% of the pure magnetic torque $-T_{cog}(\theta) = I_{q,cmd} - J_{phys}\alpha - T_{friction}$, even for high-order harmonics beyond the speed controller's bandwidth (and up to 95% of the ripple signal during high-speed passes!). **This holds only if $J_{phys}$ and the sample alignment are exact**: with a relative inertia error $\varepsilon$, the estimate becomes $T_{cog}\,(1 + \varepsilon\,S(j2\pi k\omega))$, where $S$ is the loop sensitivity — negligible at Tier 0 but dominant above the loop bandwidth (see §11.1).
-        *   **Strict Causal Alignment & Unfiltered DFT (`iq_mag_raw`)** *(fix `1f0d0048`)*: Because backward-differenced acceleration $(v[n] - v[n-1]) / \Delta t$ is centered at sample $n - 1$, the causal magnetic torque is computed directly as `iq_mag_raw = prev_iq_cmd - iq_inertia` and accumulated **unfiltered** into the DFT. The previous 150–180 Hz DFT EMA filters (`iq_ema_alpha`, `tier_ema_alpha`, `scale_ema_alpha`) were removed because the DFT itself inherently rejects out-of-band high-frequency noise, whereas an EMA introduced severe attenuation (-5.3% on H36 and -30% on H108 at 90 RPM) and ~0.85 ms of artificial phase lag; only `sysid.ctrl.vel_alpha` is retained inside the cascade velocity loop. *Refinement (see §11.1.2)*: for a zero-order-hold double integrator, the second difference $p[n] - 2p[n-1] + p[n-2]$ responds to $\frac{1}{2}(u[n-1] + u[n-2])$, so `prev_iq_cmd` alone is still half a sample early, and the encoder read latency is not yet compensated.
+        *   **ZOH Alignment & Unfiltered DFT (`iq_mag_raw`)** *(fix `1f0d0048`, refined by `afc0c93`, action 4)*: for a zero-order-hold double integrator, the second difference $p[n] - 2p[n-1] + p[n-2]$ responds to $\frac{1}{2}(u[n-1] + u[n-2])$ (§11.1.2). The magnetic torque is therefore computed as `iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia`, and accumulated **unfiltered** into the DFT. Before `afc0c93` it used `prev_iq_cmd - iq_inertia`, which is half a sample early. The encoder read latency is **not** compensated yet (part of action 4 remains open, see §11.9 R4). The previous 150–180 Hz DFT EMA filters (`iq_ema_alpha`, `tier_ema_alpha`, `scale_ema_alpha`) were removed: the DFT already rejects out-of-band noise, whereas an EMA introduced severe attenuation (−5.3 % on H36 and −30 % on H108 at 90 RPM) and ~0.85 ms of artificial phase lag. Only `sysid.ctrl.vel_alpha` is retained, inside the cascade velocity loop.
     *   **Adaptive Harmonic Selection**: Selects the top 20 peaks for orders $k \ge k_{min}$ where $k_{min} = \text{clip}(\text{pole\_pairs},\ 4,\ 11)$, ignoring H1/H2 wheel gravitational imbalance while supporting low-pole-count motors.
 
-4.  **Step 4.2 — Multi-Speed Ripple Profiling (Tiers 1, 2, 3: 12 RPM, 30 RPM, up to 60 RPM today — target 90 RPM, see §11.7)** *(fix `a5b07116`)*:
+4.  **Step 4.2 — Multi-Speed Ripple Profiling (Tiers 1, 2, 3: 12, 30 and 90 RPM)** *(fix `a5b07116`, redesigned by `38bd9ea`, `2700fd7`, `9b78d8d`, `ef3ae55`)*:
     *   **Physics of Speed-Dependent Torque Ripple (0..300 RPM)**:
         *   Non-sinusoidal Back-EMF harmonics ($5, 7, 11, 13$ electrical $\rightarrow$ $6P, 12P$ mechanical) and stator tooth eddy currents generate torque ripple that grows with speed $\omega$ as $k \cdot \omega$ exceeds the TMC4671 internal current PI bandwidth, then **plateaus toward an inductive asymptote** at high speed ($100\text{–}300\text{ RPM}$) where winding reactance $j k \omega L$ limits current ripple ($\Delta I_q \sim \frac{\Delta E_k}{k\omega L} \to \text{const}$).
         *   Measuring only two close speeds (e.g., 3 and 18 RPM) and linearly extrapolating to 300 RPM would amplify noise by $\sim 20\times$ and diverge past the inductive plateau.
-    *   **Geometrically Spaced 4-Tier Profiling (Zero Net Unwinding)**:
-        *   Performs FWD + BWD passes (returning to 0.0 net turns at each tier) at **12 RPM** (1.0 rev), **30 RPM** (2.0 rev), and **$\text{clip}(24000 / k_{max},\ 36,\ 60)\text{ RPM}$** (2.0 rev), with 600–700 ms warm-up per pass *(fix `a5b07116`)*. The 60 RPM cap is a temporary safeguard against the inertia-error artifact of §11.1; the target design (§11.7, action 6) restores a **90 RPM** top tier with a per-harmonic frequency gate instead of a global RPM cap.
-        *   **Closed-Loop Residual DFT** *(fix `a5b07116`)*: the Tier 0 harmonic table is applied as feedforward (scale 1.0, no phase lead) during each pass, so the DFT measures only the residual $\vec{R}_i$; the total tier vector is reconstructed as $\vec{A}_i(\omega_m) = \vec{A}_{i,0} + \vec{R}_i$. This reduces the inertia-estimation error from $\varepsilon S \cdot T_{cog}$ to $\varepsilon S \cdot (T_{cog} - T_{comp})$ (see §11.1).
-        *   Computes a targeted 20-harmonic DFT directly on unfiltered `iq_mag_raw` *(fix `1f0d0048`)* at each tier and performs a **least-squares regression** onto the bounded RL/PI asymptotic model $S(\omega) = \frac{|\omega|}{|\omega| + \omega_c}$ ($\omega_c = 0.6\text{ turns/s} = 36\text{ RPM}$):
-            $$\Delta A_{i,\max} = \frac{\sum_{m=1}^{3} S_m \cdot (A_i(\omega_m) - A_{i,0})}{\sum_{m=1}^{3} S_m^2}$$
-        *   **Outlier rejection & bounds** *(fix `a5b07116`)*: a tier whose main-harmonic amplitude exceeds $1.8 \times A_{main,0}$ is excluded from the regression (`[IGNORED]` in the log), and $\Delta A_{i,\max}$ is clipped to $[-0.3\,A_{i,0},\ +0.5\,A_{i,0}]$. These are mitigations, not a model fix: see §11.4 for the physical validity of this model.
-        *   Stores $\Delta A_{i,\max}$ in `int16_t speed_delta` inside the existing 2-byte tail padding of `struct Harmonic` (keeping `sizeof(Harmonic) == 12` bytes and `COGGING_TABLE_SIZE == 240` bytes unchanged!).
-        *   Directly extracts the real motor+driver **phase-lead latency** $\tau_{lead}$ (`cogging_phase_lead_time`, clamped to **`[0.1 ms, 1.5 ms]`** with the hardcoded `+0.5 ms` 1 kHz ZOH offset removed, *fix `53cd9159`*) from the FWD/BWD phase difference on the main harmonic at Tiers 2 & 3 to prevent $>90^\circ$ over-phasing and amplification of high-order harmonics such as H108 *(kept in RAM; defaults to `0.8 ms` on reboot, while `speed_delta` is persisted in Flash)*. In real time each harmonic's lead is additionally capped to $\pm 1.0$ rad *(fix `29540001`)*. *Known bias (see §11.5)*: the measured lag includes the calibration loop's own decimated feedforward hold and an inertia-error phase term, and is forced positive by `fabsf`.
+    *   **Three Speed Tiers (Zero Net Unwinding)**:
+        *   Performs a FWD + BWD pass at each tier (net zero displacement): **12 RPM**, **30 RPM** and **90 RPM**. Each direction integrates exactly **1.0 rev of measured angle** after a 600–700 ms warm-up *(`38bd9ea`, action 7)*. Before `38bd9ea`, the windows were 1 / 2 / 2 rev, and before `9b78d8d` the top tier was $\text{clip}(24000 / k_{max},\ 36,\ 60)$ RPM.
+        *   **Torque headroom** *(`9b78d8d`, action 6)*: the 90 RPM tier is lowered (floor 36 RPM) when $T_C + B\omega + \sum A_k > 0.85 \cdot$ `max_test_torque`. *Gaps: see §11.9 R7.*
+        *   **Per-harmonic frequency gate** *(`9b78d8d`, action 6)*: harmonic $k$ is used at a tier only if $k\omega \le f_{gate}$. *Defect: the implemented $f_{gate}$ uses the base rate and never excludes anything; the corrected formula is in §11.7 action 6 and §11.9 R3.*
+        *   **Closed-Loop Residual DFT** *(fix `a5b07116`)*: the Tier 0 harmonic table is applied as feedforward (scale 1.0, no phase lead) during each pass, now evaluated at every base tick *(`f326907`, action 5)*. The DFT therefore measures only the residual, which reduces the inertia-estimation error from $\varepsilon S \cdot T_{cog}$ to $\varepsilon S \cdot (T_{cog} - T_{comp})$ (see §11.1).
+        *   **Separate $u$ and $\alpha$ DFTs, self-consistent $\hat{J}$** *(`2700fd7`, action 3)*: per tier, direction and harmonic, the DFTs of the ZOH-aligned command $\vec{U}$ and of the acceleration $\vec{A}$ are stored separately. A least-squares fit gives $\hat{J}$, and the tier vector is reconstructed as $\vec{A}_{i,0} + \vec{U} - \hat{J}\vec{A}$. *Defects: through-origin fit biased, $J_{im}$ not a delay model, `J_phys` overwritten, stack usage; see §11.9 R1, R2, R4.*
+        *   **Speed model (diagnostic only)** *(`ef3ae55`, action 9; `speed_delta` forced to 0 since `f326907`, action 5)*: the bounded RL/PI asymptotic model is $S(\omega) = \frac{|\omega|}{|\omega| + \omega_c}$ ($\omega_c = 0.6\text{ turns/s} = 36\text{ RPM}$), regressed on $(S_m - S_0)$, where $S_0$ is the Tier 0 speed factor:
+            $$\Delta A_{i,\max} = \frac{\sum_{m} (S_m - S_0) \cdot (A_i(\omega_m) - A_{i,0})}{\sum_{m} (S_m - S_0)^2}$$
+            The result is only logged (`diag_fit`); `speed_delta` stays at 0 in the table. *Real-time model mismatch if enabled: see §11.9 R6.* Before `ef3ae55` the regression went through the origin on $S_m$ and was written into `speed_delta`.
+        *   **Outlier rejection & bounds** *(fix `a5b07116`)*: a tier whose main-harmonic amplitude exceeds $1.8 \times A_{main,0}$ is excluded from the regression (`[IGNORED]` in the log), and $\Delta A_{i,\max}$ is clipped to $[-0.3\,A_{i,0},\ +0.5\,A_{i,0}]$. These are mitigations, not a model fix (see §11.4).
+        *   `speed_delta` is stored as `int16_t` in the existing 2-byte tail padding of `struct Harmonic`, so `sizeof(Harmonic) == 12` and `COGGING_TABLE_SIZE == 240` are unchanged.
+        *   **Phase-lead latency** $\tau_{lead}$ (`cogging_phase_lead_time`, clamped to **`[0.1 ms, 1.5 ms]`**, hardcoded `+0.5 ms` 1 kHz ZOH offset removed, *fix `53cd9159`*) is extracted from the **signed** FWD/BWD half phase difference on the main harmonic at Tiers 2 and 3 (`fabsf` removed, only positive values accepted, *`f326907`*). Only harmonics that pass the frequency gate are used. The value is kept in RAM and defaults to `0.8 ms` on reboot, while `speed_delta` is persisted in Flash. In real time each harmonic's lead is additionally capped to $\pm 1.0$ rad *(fix `29540001`)*. *Remaining bias: §11.5 and §11.9 R4.*
 
-5.  **Step 4.5 — Scale Calibration (Hybrid Secant + Gradient Descent at `TIM_TMC_ARR`) & Flash Persistence**:
-    *   Runs at the same unified `TIM_TMC_ARR` frequency as Tier 0, evaluates harmonic synthesis and residual DFT projection on **`getFilteredPosition()`** *(fix `f7709946`)* (matching the exact phase origin of Tier 0 DFT and real-time feedforward), and computes the residual dot product on the unfiltered causal inertia-subtracted torque `iq_mag_raw` *(fix `1f0d0048`)*, with exact integer-period segments (of the main harmonic only, ≈0.3 rev, single direction) and an absolute-best safeguard. Each iteration resets the cascade controller, waits 150 ms between passes, and discards the first 450 ms *(fix `56ff32fb`)*. The logged residual is normalized by $1/N$ (half the harmonic amplitude); see §11.6 for the noise-floor limitation of the absolute-best selection.
+5.  **Step 4.5 — Scale Calibration (2-Point Linear Fit at `TIM_TMC_ARR`) & Flash Persistence** *(`3da0a51`, action 8)*:
+    *   The residual on the main harmonic is linear in `cogging_scale`, so it is measured at only two points, **scale = 0.0** and **scale = 1.0**. Each measurement is 1.0 rev FWD + 1.0 rev BWD of measured angle at $\max(\text{calib\_rpm}, 12)$ RPM, with a 600 ms warm-up and a cascade reset per pass. The result is $\text{scale} = \text{clip}\bigl(-R(0) / (R(1) - R(0)),\ 0,\ 1.5\bigr)$, with a fallback of 1.0 if the slope is below 1 count. Residuals are $2/N$-normalized (harmonic-amplitude units).
+    *   Harmonic synthesis and the residual projection use **`getFilteredPosition()`** *(fix `f7709946`)*, which matches the phase origin of the Tier 0 DFT and of the real-time feedforward. The residual is projected on the ZOH-aligned, inertia-subtracted torque `iq_mag_raw` *(`afc0c93`)*, and the feedforward is evaluated at every base tick *(`f326907`)*.
+    *   *History*: before `3da0a51`, an 8-iteration secant + gradient search ran on ≈ 0.3 rev, in a single direction, with $1/N$ normalization and absolute-best selection (noise-floor issue, §11.6).
+    *   *Note*: $\hat{J}$ from Step 4.2 currently overwrites `J_phys` and is used here for the inertia subtraction (§11.9 R2).
     *   **Post-Scale Flash Persistence** *(fix `40f7c076`)*: `tmc.saveCoggingTable()` is executed **after** `calibrateScale()` completes and writes the 20-harmonic table (`Flash_WriteCoggingTable`) **plus** `flashAddrs.coggingEnable` and `flashAddrs.coggingScale`, ensuring the optimal calibrated scale and enabled state survive reboots.
 
 6.  **Step 5 — Post-Acquisition Homing & Direct Safe Exit**:
-    *   Uses the full tuned cascade controller at `TIM_TMC_ARR` to unwind back to `0.0` (with dynamic timeout, *fix `e3ae51b4`*).
+    *   Uses the full tuned cascade controller at `TIM_TMC_ARR` to unwind back to `0.0` at **24 RPM** (30 RPM when `calib_rpm` ≥ 10; formula `clip(max(3 * calib_rpm, 24), 20, 30)`, *`24e486e`*, action 10), with a dynamic timeout (*fix `e3ae51b4`*). *Known defect: abrupt stop and position-only exit condition cause overshoot at this speed, see §11.9 R8.*
     *   Transitions **directly** to `Running`, `Shutdown`, or `waitPower` (via `enterWaitPower()`) without re-running `EncoderInit` (unless `!encoderAligned`) and without injecting a spurious `setTargetVelocity(0)` step, preserving the calibrated magnetic phase origin *(fix `f7709946`)*.
 
 ---
@@ -91,12 +103,12 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
 ## 3. Technical Specifications
 
 ### Memory Efficiency (Zero-Buffer Goal)
-*   **DFT Accumulators**: Separate FWD/BWD 128-float pairs (`iq_acc_cos/sin`, `iq_fwd_cos/sin`, plus optional `id_acc_cos/sin`).
-*   **Peak Heap RAM**: ~3 KB on the FreeRTOS heap during calibration, freed unconditionally in `cleanup:`.
-*   **TMC Thread Stack Usage**: **1,016 bytes** worst-case static call chain (`Run()` → `handleStateCoggingCalibration()` → `TMC4671CoggingCalibrator::run()` [352 B] → `profileMultiSpeedRipple()` [640 B], verified via `-fstack-usage` in `TMC4671.su` and `TMC4671_cogging.su`), safely within `TMC_THREAD_MEM` (4096 bytes).
+*   **DFT Accumulators**: Separate FWD/BWD 128-float pairs (`iq_acc_cos/sin`, `iq_fwd_cos/sin`, plus optional `id_acc_cos/sin`), plus heap-allocated `CoggingTierBuffers` (`3 × 2 × 20 × 4` floats = 1,920 B, moved off the stack by §11.9 R1).
+*   **Peak Heap RAM**: ~5 KB on the FreeRTOS heap during calibration (DFT + tier buffers), freed unconditionally in `cleanup:`.
+*   **TMC Thread Stack Usage**: **not yet re-measured after R1**. The last measurement (before `2700fd7`) was 1,016 bytes worst-case static call chain (`Run()` → `handleStateCoggingCalibration()` → `TMC4671CoggingCalibrator::run()` [352 B] → `profileMultiSpeedRipple()` [640 B], via `-fstack-usage`). R1 moved the 1,920 B tier DFT arrays to `CoggingTierBuffers` on the FreeRTOS heap, keeping only per-pass accumulators (~0.5 KB) on the stack. Must still be re-measured with `-fstack-usage` once compiled with the ARM toolchain.
 *   **4 kHz Feedforward Thread Stack (`TMCENC`)** *(fix `ac4c2f9a`)*: Increased from `80` words (320 B) to **`320` words (1,280 B)** at priority `33` to safely accommodate Cortex-M4F FPU context saves, 20-harmonic trigonometric synthesis, and asynchronous SPI dispatch.
 *   **Permanent Flash / RAM**: Exactly **240 bytes** (`20 * 12 bytes`, `static_assert(sizeof(Harmonic) == 12)`). Legacy flash tables are automatically sanitized in `restoreFlash()` against NaN/Inf and out-of-range padding bytes.
-*   **Compatibility**: Verified across **F407VG**, **F407VG_DISCO**, and **F411RE**.
+*   **Compatibility**: Targets **F407VG**, **F407VG_DISCO**, and **F411RE**. Commits `afc0c93` → `24e486e` have not been compiled for any target yet (§11.7 implementation status).
 
 ### Internal Tuning Constants
 *   `COGGING_CALIB_LUT_RESOLUTION` (2880): Legacy protocol compatibility.
@@ -114,16 +126,16 @@ The system is encapsulated in the dedicated `TMC4671CoggingCalibrator` class (`T
 | :--- | :--- | :--- | :--- | :--- |
 | **1. Encoder ID** | True CPR Audit | Instant | Mathematical Decimation ($\ge 4\text{ ticks/step}$) | Determine physical CPR (`abnconf.cpr`, SinCos interp, or ext) and `enc_decimation_ratio` |
 | **2. SysID** | 2.1 Breakout | Variable | Fine torque ramp (`30..60` start, `+25` / `+50` / `+100`) | Measure static friction threshold without premature breakaway |
-| | 2.2 Two-Speed Friction | ~3.5s | 15 RPM & 45 RPM on identical 90° sector | Separate Coulomb $T_C$ from Viscous $B_{phys}$ without cogging/imbalance bias |
-| | 2.3 Dual-Dir Inertia | ~1.0s | $+1/-1$ pulses ($T_C + 700$ min margin, $120\text{ ms}$ or $0.20\text{ tr}$) | Measure true $J_{phys}$ from net torque $(T_{pulse} - T_C)$ |
-| | 2.4 Cascade Tuning | Instant | Pole Placement ($K_p, K_v, K_i$) + Discrete Caps + Anti-Windup | Guarantee stability on both heavy servos and light small motors |
+| | 2.2 Provisional Inertia | ~4–6 s (estimate) | 2 directions × 2 rolling pulses ($T_1 < T_2$, same angle, $\Delta\theta = 0.12$ rev), P+velocity rolling start (±10% for 50 ms), 2 ms LS slope entry/exit, $\omega_{max}=300$ RPM guard + active braking | Provisional $J_{phys}$ without $T_C$ / cogging bias (generalized energy balance) |
+| | 2.3 Steady-State Friction | ~8–10 s (estimate) | Provisional cascade, 15 RPM & 45 RPM, FWD + BWD (net zero drift), 1 s settling + ≈ 0.25 rev each | Separate Coulomb $T_C$ from Viscous $B_{phys}$, log FWD/BWD asymmetry, refine $J$ |
+| | 2.4 Cascade Tuning | Instant | Pole Placement ($K_p, K_v, K_i$) + Discrete Caps + Anti-Windup (run after 2.2 and after 2.3) | Guarantee stability on both heavy servos and light small motors |
 | | 2.5 Validation | 2500ms | Cascade Control @ `TIM_TMC_ARR` | Verify tracking error $\le 5.0^\circ$ |
-| **3. Tier 0 DFT** | Static Cogging | ~42s | FWD + BWD (1.0 rev each) @ 3.0 RPM | Capture 128-harmonic static cogging with separated FWD/BWD & unfiltered causal inertia (`iq_mag_raw`) |
-| **4.2 Ripple Profile** | Tiers 1, 2, 3 | ~30s | FWD + BWD (1 / 2 / 2 rev) @ 12, 30, ≤60 RPM, Tier 0 feedforward active | Least-squares fit of asymptotic `speed_delta` and `cogging_phase_lead_time` (`0.1..1.5 ms`) on closed-loop residual |
-| **4.5 Scaling & Save** | Secant + Gradient | ~15s | Cascade Control @ `TIM_TMC_ARR` (8 iters) | Refine `cogging_scale` on causal residual `iq_mag_raw`, then persist table + `coggingEnable` + `coggingScale` to Flash |
-| **5. Return** | Centering & Exit | Variable | Cascade Ramp to `0.0` $\rightarrow$ Direct `Running`/`Shutdown` | Unwind to center and resume without re-running `EncoderInit` |
+| **3. Tier 0 DFT** | Static Cogging | ~42s | FWD + BWD (1.0 rev each on measured angle) @ 3.0 RPM | Capture 128-harmonic static cogging with complex FWD/BWD averaging & ZOH-aligned unfiltered inertia subtraction (`iq_mag_raw`) |
+| **4.2 Ripple Profile** | Tiers 1, 2, 3 | ~20s (estimate) | FWD + BWD (1 rev each) @ 12, 30, 90 RPM (Tier 3 skipped if no torque headroom), Tier 0 feedforward active | Unbiased mean-centered real $\hat{J}$ + 1-D latency scan $\Delta$ (diagnostic, does not overwrite `J_phys`), decimated frequency gate, diagnostic speed fit (`speed_delta` = 0), `cogging_phase_lead_time` (`0.1..1.5 ms`) |
+| **4.5 Scaling & Save** | 2-Point Linear Fit | ~25s at 12 RPM (estimate) | 2 scale points × (1 rev FWD + 1 rev BWD) | Set `cogging_scale`, then persist table + `coggingEnable` + `coggingScale` to Flash |
+| **5. Return** | Centering & Exit | ≈ 5 s per 2 rev + 6 s timeout margin | Trapezoidal profile ($v_{max}$ 20–30 RPM, $a_{max}=1\text{ rev/s}^2$), settled exit ($|pos|<0.005$ rev & $|\omega|<0.02$ rev/s for 100 ms + 200 ms hold) $\rightarrow$ Direct `Running`/`Shutdown` | Unwind smoothly to center without overshoot and resume without re-running `EncoderInit` |
 
-*Target timings after the §11.7 redesign*: Step 2.3 ≈ 1.5 s (4 rolling pulses), Step 4.2 ≈ 20 s (12 / 30 / 90 RPM, 1 rev FWD + 1 rev BWD each, warm-ups included), Step 4.5 removed or reduced to a single 1 rev FWD + BWD check (≈ 10 s at 12 RPM), return to center at 20–30 RPM (≈ 5 s for 2 tr instead of ≈ 44 s).
+*Durations marked "estimate" are derived from the code (speeds, windows, warm-ups and pauses), not measured. The current implementation has not run on hardware yet.*
 
 ---
 
@@ -225,6 +237,16 @@ Implemented for ultra-fast deterministic execution (zero extra SPI reads, zero d
 
 | Commit | Scope | Fixed Bugs / Hardening |
 | :--- | :--- | :--- |
+| `24e486e` | `TMC4671_cogging` | §11.7 action 10: complex FWD/BWD averaging in `extractHarmonics()`, stale encoder-sample percentage in Tier 0 log, return to center at 20–30 RPM *(overshoot: see §11.9 R8)* |
+| `ef3ae55` | `TMC4671_cogging` | §11.7 action 9: diagnostic `speed_delta` regression on $(S_m - S_0)$, `speed_delta` kept at 0 *(model mismatch: see §11.9 R6)* |
+| `3da0a51` | `TMC4671_cogging` | §11.7 action 8: 2-point linear scale fit (0.0 / 1.0) over 1 rev FWD + BWD with $2/N$ normalization, replacing the 8-iteration search |
+| `9b78d8d` | `TMC4671_cogging` | §11.7 action 6: 90 RPM top tier, torque headroom cap, per-harmonic frequency gate *(gate inactive and headroom gaps: see §11.9 R3, R7)* |
+| `2700fd7` | `TMC4671_cogging` | §11.7 action 3: separate $u$ / $\alpha$ tier DFTs and complex $\hat{J}$ fit *(bias, $J_{im}$ model and stack: see §11.9 R1, R2, R4)* |
+| `38bd9ea` | `TMC4671_cogging` | §11.7 action 7: tier and scale windows on 1.0 rev of measured angle *(Tier 0 still on commanded angle: see §11.9 R9)* |
+| `98194ea` | `TMC4671_cogging` | §11.7 action 2: provisional $J$ → cascade tuning → steady-state friction at 15/45 RPM with ≥ 1 s settling → $J$ refinement → final tuning |
+| `fa9ef25` | `TMC4671_cogging` | §11.7 action 1: differential angle-domain rolling inertia pulse *(entry speed, EMA lag, braking: see §11.9 R5)* |
+| `f326907` | `TMC4671_cogging` | §11.7 action 5: feedforward at every base tick, signed phase-lead half-difference, `speed_delta` forced to 0 |
+| `afc0c93` | `TMC4671_cogging` | §11.7 action 4: ZOH alignment `0.5*(u[n-1]+u[n-2]) - J*alpha` in Tier 0, tiers and scale |
 | `29540001` | `TMC4671` | Per-harmonic real-time phase lead capped to $\pm 1.0$ rad to prevent over-phasing of high orders |
 | `a5b07116` | `TMC4671_cogging` | Step 4.2 tiers moved to 12/30/≤60 RPM (1/2/2 rev), closed-loop residual DFT with Tier 0 feedforward active, `[IGNORED]` outlier rejection at $1.8 \times A_0$, `speed_delta` clip tightened to $[-0.3, +0.5] \times A_0$ |
 | `56ff32fb` | `TMC4671_cogging` | Cascade $K_i$ coefficient $0.35 \to 0.15$ and $K_{i,\max}$ $5\times10^6 \to 5\times10^5$; per-iteration controller reset, 150 ms pause and 450 ms warm-up in `calibrateScale()` |
@@ -251,6 +273,8 @@ Implemented for ultra-fast deterministic execution (zero extra SPI reads, zero d
 ## 11. Known Limitations, Field Analysis & Action Plan
 
 This section records the analysis of the Step 4.2 speed-dependent behaviour and of the cascade $K_i$ magnitude after commits `1f0d0048` → `29540001`. It is based on code review and on a field calibration log; the frequency figures use a simplified loop model and must be read as orders of magnitude, not as measurements.
+
+**Reading guide**: §11.0–§11.6 describe the code **as it was at `29540001`**, which is what the field log was recorded with. Step numbers there follow the old order (2.2 = friction, 2.3 = inertia). §11.7 is the action plan derived from that analysis, §11.8 its rationale, and §11.9 the review of its implementation. Where §11.9 corrects an §11.7 action, **§11.9 takes precedence**.
 
 ### 11.0 Reference Field Log (MiGe 130ST-M15015, external encoder 4,194,304 CPR, 4 kHz, decimation 1)
 
@@ -297,10 +321,10 @@ Reference log: pulse $= 3.5 \times 310 = 1085$, net $= 878$ counts. With $J = 4.
 | 36 (measured) | ≈ 2.6 | ≈ +55 % |
 | 10 | ≈ 3.7 | ≈ +8 % |
 
-Initial stiction (breakout 310 > $T_C$ 207) adds a further upward bias. Whatever the true $B$, $\hat{J}$ is high.
+Initial stiction (breakout 310 > $T_C$ 207) adds a further upward bias. Whatever the true $B$, $\hat{J}$ is high. *(Method replaced by action 1 in `fa9ef25`; remaining defects of the new method are listed in §11.9 R5.)*
 
-#### 11.2.3 Step 2.2 measures $B$ before settling
-The sector loop is a pure P controller ($K_{p,sector} = 12 \times 310 = 3720$): natural frequency ≈ 1.9 Hz, $\zeta \approx 0.37$, settling ≈ 0.9 s, whereas the 45 RPM pass enters the sector after 0.2–0.4 s. $\bar{T}_{45}$ still contains $J\alpha$, which explains a $B_{phys}$ equivalent to 80 % of $T_C$ already at 45 RPM.
+#### 11.2.3 Former Step 2.2 measures $B$ before settling
+The sector loop is a pure P controller ($K_{p,sector} = 12 \times 310 = 3720$): natural frequency ≈ 1.9 Hz, $\zeta \approx 0.37$, settling ≈ 0.9 s, whereas the 45 RPM pass enters the sector after 0.2–0.4 s. $\bar{T}_{45}$ still contains $J\alpha$, which explains a $B_{phys}$ equivalent to 80 % of $T_C$ already at 45 RPM. *(Replaced by action 2 in `98194ea`.)*
 
 ### 11.3 Cascade $K_i$: Large Number, Slow Action, Not a Root Cause
 
@@ -315,21 +339,23 @@ The sector loop is a pure P controller ($K_{p,sector} = 12 \times 310 = 3720$): 
 *   Magnetic cogging is speed-independent; what varies with speed is the measurement/actuation chain, which depends on $f = k\omega$, not on $\omega$ alone. A single $S(\omega) = \omega/(\omega + 0.6)$ shared by all orders cannot represent H8 and H108, which are 13× apart in frequency at the same speed. The physical ripple described in §2 Step 4.2 (Back-EMF, eddy currents) is real but must be separated from the estimation artifact of §11.1 before being fitted.
 *   The regression is forced through the origin although the base $A_{i,0}$ is measured at $S_0 = 0.077$ (3 RPM); it should regress on $(S_m - S_0)$.
 *   Outlier rejection is one-sided (high only) and tests only the main harmonic; the $[-0.3, +0.5]\,A_0$ clip limits damage but hides the symptom.
-*   Reference log: $0.25(-0.2) + 0.45(1.4) + 0.62(-3.1) = -1.34$, $/\,0.649 \Rightarrow -2$: the fit averages a Tier 2 bump and a Tier 3 dip — no physical meaning. Until §11.2 is fixed, `speed_delta` should be forced to 0.
+*   Reference log: $0.25(-0.2) + 0.45(1.4) + 0.62(-3.1) = -1.34$, $/\,0.649 \Rightarrow -2$: the fit averages a Tier 2 bump and a Tier 3 dip — no physical meaning. Until §11.2 is fixed, `speed_delta` should be forced to 0. *(Done in `f326907`; the regression on $(S_m - S_0)$ is logged only, `ef3ae55`.)*
 
 ### 11.5 Phase-Lead Extraction Bias
 
 *   **Calibration ≠ real time**: during tiers and scale, the compensation is evaluated only at the decimated control rate and without phase lead, while the real-time loop runs at 4 kHz with lead. The extracted $\tau_{lead}$ therefore includes a calibration-only hold delay (significant when decimation > 1; nil for the reference log where decimation = 1).
 *   With the feedforward active, the residual is $\approx A\cdot j\varphi\cdot(1+\varepsilon S)$, so $\tau$ is scaled by ≈ $(1 + \text{Re}\,\varepsilon S)$: +20 to +35 % for $\varepsilon > 0$.
 *   `fabsf(0.5 * dphi)` forces a positive lag even when the FWD/BWD asymmetry comes from $S$ conjugation.
+*   *Status*: the decimated hold and `fabsf` were removed in `f326907`; the $(1 + \text{Re}\,\varepsilon S)$ scaling remains until the $\hat{J}$ fit is fixed (§11.9 R2, R4).
 *   Reference log: 0.94 ms → H108 at 60 RPM gets 0.64 rad (37°) of lead. A realistic chain delay (encoder latency + 125 µs hold + TMC4671 current loop) is expected in the 0.3–0.7 ms range.
 
 ### 11.6 Secondary Points
 
 *   **Tier 0 is trustworthy** ($|S| \approx 0.01$): the harmonic table itself is not affected by the $J$ error.
 *   **Scale**: a linear fit over the 8 iterations crosses zero near 0.99; iterations 3–8 oscillate within ±0.5 count (noise floor), so selecting the minimum $|residual|$ selects noise (0.9625 ≡ 1.0). The ≈ 0.3 rev window is integer-periodic only for the main harmonic (other orders leak into the projection) and runs in one direction only.
-*   **`extractHarmonics()`**: magnitudes and unit vectors are averaged separately for FWD/BWD; averaging the complex vectors would also cancel direction-dependent position friction.
-*   **Return to center** runs at `calib_rpm` (3 RPM): 2.18 tr take ≈ 44 s with no measurement; it can run at 20–30 RPM.
+*   **`extractHarmonics()`**: magnitudes and unit vectors are averaged separately for FWD/BWD; averaging the complex vectors would also cancel direction-dependent position friction. *(Addressed in `24e486e`.)*
+*   **Return to center** runs at `calib_rpm` (3 RPM): 2.18 tr take ≈ 44 s with no measurement; it can run at 20–30 RPM. *(Addressed in `24e486e`; deceleration still missing, §11.9 R8.)*
+*   *Scale*: addressed by the 2-point fit in `3da0a51`.
 
 ### 11.7 Validated Target Design (Action Plan Ordered by Impact)
 
@@ -337,18 +363,20 @@ The following design has been reviewed against the analysis above and applies to
 
 | # | Action | Target | Expected effect |
 | :--- | :--- | :--- | :--- |
-| 1 | **Differential inertia pulse in the angle domain**: two torques $T_1 < T_2$ per direction, each with a rolling start from the same angle (not from standstill, so stiction is excluded), evaluated over the same angular window $\Delta\theta$ equal to an integer number of main-harmonic periods. With the same entry speed $\omega_0$ for both pulses, the energy balance gives $J = \dfrac{2(T_2 - T_1)\,\Delta\theta}{\omega_{2,exit}^2 - \omega_{1,exit}^2}$, so $T_C$ and $\int T_{cog}\,d\theta$ cancel; only the difference of viscous work $B(\int\omega_2 - \int\omega_1)\,d\theta$ remains, kept small by the short window and corrected with the action 2 $B$. Window sized in angle, not in time, so it scales from light rotors (a few tens of ms) to heavy servos (≈ 100 ms). Warning if $B\omega_{end} > 10\,\%$ of net torque | `runSysId()` Step 2.3 | Removes $B\omega$, stiction and cogging bias on $J$ (§11.2.2) |
-| 2 | **Steady-state friction ID** with the tuned cascade (Step 2.5 controller), ≥ 1 s settling, averaging over an integer number of main-harmonic periods at both speeds. Requires a provisional $J$ (action 1) before the cascade is tuned | `runSysId()` Step 2.2 | Unbiased $T_C$, $B$ (§11.2.3) |
-| 3 | **Self-consistent $J$ from tiers**: accumulate per-harmonic, per-direction, per-tier DFTs of $u$ and $\alpha$ separately (instead of $u - \hat{J}\alpha$); solve by least squares for the complex $\hat{J}$ (gain + delay) that makes $\vec{U} - \hat{J}\vec{A}$ identical across Tiers 0–3 (cogging is speed-invariant). Tier 0 anchors the solution ($|S| \approx 0$) | `profileMultiSpeedRipple()` | Main fix: decouples the estimate from loop sensitivity (§11.1). Mandatory for small motors |
-| 4 | **Sample alignment**: inertia-subtracted torque uses `0.5f*(u[n-1]+u[n-2])`, plus encoder read latency compensation | Tier 0, tiers, scale | Removes complex part of $\varepsilon$ (§11.1.2); required for 90 RPM where the phase error grows with $k\omega$ |
+| 1 | **Differential inertia pulse in the angle domain**: two torques $T_1 < T_2$ per direction, each with a rolling start from the same angle (not from standstill, so stiction is excluded), evaluated over the same angular window $\Delta\theta$ (any length: the cogging work $\int T_{cog}\,d\theta$ is identical for both pulses, so it cancels in $T_2 - T_1$). With entry speeds $\omega_{i,in}$ measured with the same estimator as the exit speeds, the energy balance gives $J = \dfrac{2(T_2 - T_1)\,\Delta\theta - B\,(W_{v,2} - W_{v,1})}{(\omega_{2,out}^2 - \omega_{2,in}^2) - (\omega_{1,out}^2 - \omega_{1,in}^2)}$, where $W_{v,i} = \int \omega_i\,d\theta$ and $B$ comes from action 2. This reduces to $\dfrac{2(T_2 - T_1)\,\Delta\theta}{\omega_{2,out}^2 - \omega_{1,out}^2}$ when entry speeds are equal and $B \approx 0$. Window sized in angle, not in time, so it scales from light rotors (a few tens of ms) to heavy servos (≈ 100 ms). Warning if $B\omega_{end} > 10\,\%$ of net torque; overspeed limit and active braking after each pulse (§11.9 R5) | `runSysId()` Step 2.2 (new numbering, §2) | Removes $B\omega$, stiction and cogging bias on $J$ (§11.2.2) |
+| 2 | **Steady-state friction ID** with the cascade tuned on the provisional $J$ (action 1), ≥ 1 s settling, averaging over an integer number of main cogging periods at both speeds. The main harmonic is unknown before Tier 0, so the pole-pair period $1/P$ is used as a proxy. Run each speed FWD **and** BWD (§11.9 R9) | `runSysId()` Step 2.3 (new numbering, §2) | Unbiased $T_C$, $B$ (§11.2.3) |
+| 3 | **Self-consistent $J$ from tiers**: accumulate per-harmonic, per-direction, per-tier DFTs of $u$ and $\alpha$ separately (instead of $u - \hat{J}\alpha$). Solve by least squares for the **real** $\hat{J}$ that makes $\vec{U} - \hat{J}\vec{A}$ identical across tiers (cogging is speed-invariant). Use the mean-removed formulation of §11.9 R2, which eliminates the unknown residual instead of regressing through the origin. Any residual delay is a separate scalar $\Delta$ (§11.9 R4), not an imaginary $J$. Tier 0 is not used in the fit, because $\vec{U}$ and $\vec{A}$ are not stored for its 128 harmonics; it anchors the result through the feedforward | `profileMultiSpeedRipple()` | Main fix: decouples the estimate from loop sensitivity (§11.1). Mandatory for small motors |
+| 4 | **Sample alignment**: inertia-subtracted torque uses `0.5f*(u[n-1]+u[n-2])` (implemented, `afc0c93`). Encoder read latency compensation is not implemented: it is identified as the scalar $\Delta$ of §11.9 R4 | Tier 0, tiers, scale | Removes complex part of $\varepsilon$ (§11.1.2); required for 90 RPM where the phase error grows with $k\omega$ |
 | 5 | **Calibration = real time**: evaluate the calibration feedforward at every base tick (not only decimated); remove `fabsf` in phase-lead extraction; force `speed_delta = 0` until actions 1–4 are validated | tiers, scale | Removes calibration-only biases (§11.4, §11.5) |
-| 6 | **Restore 90 RPM top tier with a per-harmonic frequency gate**: tiers 12 / 30 / **90** RPM; replace the global $\text{clip}(24000/k_{max}, 36, 60)$ by a gate that uses harmonic $k$ at a tier only if $k\omega \le f_{gate}$, with $f_{gate} = \min(0.2 \cdot f_{base},\ f_{rolloff,start})$ (= 600 Hz at 4 kHz). Torque headroom check: $T_C + B\omega + J\alpha_{peak} + \sum A_k < $ `max_test_torque`, otherwise lower the top tier for that motor | `profileMultiSpeedRipple()` | 90 RPM restored without the inertia artifact; high orders automatically excluded where invalid (§11.8) |
-| 7 | **1 rev FWD + 1 rev BWD for every measurement window** (tiers and scale): the only window integer-periodic for all 20 orders simultaneously (and for H1/H2); FWD/BWD symmetry required by action 3 (conjugated $S$) and to cancel direction-dependent friction. Integration starts after warm-up and stops on exactly 1.0 rev of measured angle | tiers, scale | No inter-harmonic leakage; net zero unwinding per tier |
-| 8 | **Scale without iterative search**: the residual is linear in scale, so derive it from the Tier 1 closed-loop residual, $\text{scale} = 1 - \dfrac{\sum_k w_k\,\text{Re}(\vec{R}_k \vec{A}_{k,0}^*)}{\sum_k w_k |\vec{A}_{k,0}|^2}$, or by linear regression over 2–3 points if a dedicated pass is kept (1 rev FWD + BWD); $2/N$ normalization in logs | `calibrateScale()` / Tier 1 | Scale chosen above noise floor (§11.6) with bounded time |
-| 9 | **Speed model**: once 1–5 are in place, fit `speed_delta` on $(S_m - S_0)$ only if a residual speed dependence remains. If it differs between orders, replace `speed_delta` + $\tau_{lead}$ by one shared actuation transfer function $H(f = k\omega)$ (gain + phase), fitted on all harmonics × tiers (≈ 60 points) and inverted in real time | model + `applyTorqueWithAnticogging()` | Physically consistent across orders (§11.4) |
-| 10 | Complex FWD/BWD averaging in `extractHarmonics()`; stale encoder-sample counter in all passes; return to center at 20–30 RPM | misc. | Robustness and calibration time (§11.1.3, §11.6) |
+| 6 | **Restore 90 RPM top tier with a per-harmonic frequency gate**: tiers 12 / 30 / **90** RPM; replace the global $\text{clip}(24000/k_{max}, 36, 60)$ by a gate that uses harmonic $k$ at a tier only if $k\omega \le f_{gate}$, with $f_{gate} = \min(0.2 \cdot f_{base}/\text{decimation\_ratio},\ f_{rolloff,start})$ (= 600 Hz at 4 kHz with decimation 1; *corrected in §11.9 R3: $u$ and $\alpha$ are sampled at the decimated rate, the initial formula on $f_{base}$ never excluded any harmonic*). Torque headroom check: $T_C + B\omega + \sum A_k < 0.85 \cdot$ `max_test_torque`, where the 15 % margin stands in for $J\alpha_{peak}$. Otherwise lower the top tier (floor 36 RPM) or skip it (§11.9 R7) | `profileMultiSpeedRipple()` | 90 RPM restored without the inertia artifact; high orders automatically excluded where invalid (§11.8) |
+| 7 | **1 rev FWD + 1 rev BWD for every measurement window** (tiers and scale): the only window integer-periodic for all 20 orders simultaneously (and for H1/H2); FWD/BWD symmetry required by action 3 (conjugated $S$) and to cancel direction-dependent friction. Integration starts after warm-up and stops on exactly 1.0 rev of measured angle | Tier 0, tiers, scale (Tier 0 still pending, §11.9 R9) | No inter-harmonic leakage; net zero unwinding per tier |
+| 8 | **Scale without iterative search**: the residual is linear in scale, so derive it from the Tier 1 closed-loop residual, $\text{scale} = 1 - \dfrac{\sum_k w_k\,\text{Re}(\vec{R}_k \vec{A}_{k,0}^*)}{\sum_k w_k |\vec{A}_{k,0}|^2}$, or by linear regression over 2–3 points if a dedicated pass is kept (1 rev FWD + BWD); $2/N$ normalization in logs. *Implemented option: dedicated 2-point pass (`3da0a51`)* | `calibrateScale()` / Tier 1 | Scale chosen above noise floor (§11.6) with bounded time |
+| 9 | **Speed model**: once 1–5 are in place, fit `speed_delta` on $(S_m - S_0)$ only if a residual speed dependence remains (implemented as a diagnostic log only, `speed_delta` stays 0; re-base $A_0$ before enabling, §11.9 R6). If it differs between orders, replace `speed_delta` + $\tau_{lead}$ by one shared actuation transfer function $H(f = k\omega)$ (gain + phase), fitted on all harmonics × tiers (≈ 60 points) and inverted in real time | model + `applyTorqueWithAnticogging()` | Physically consistent across orders (§11.4) |
+| 10 | Complex FWD/BWD averaging in `extractHarmonics()`; stale encoder-sample counter in all passes (implemented in Tier 0 only); return to center at 20–30 RPM with a deceleration profile (§11.9 R8) | misc. | Robustness and calibration time (§11.1.3, §11.6) |
 
 **Implementation order**: 4 → 5 → 1 → 2 → 7 → 3 → 6 → 8 → 9 → 10. Actions 4/5/7 are low-risk code changes; 1/2 change SysID; 3 and 6 depend on 4/5/7 and must be validated together; 9 is only needed if a residual speed dependence remains.
+
+**Implementation status**: all ten actions are committed on `feat/anticogging` (`afc0c93`, `f326907`, `fa9ef25`, `98194ea`, `38bd9ea`, `2700fd7`, `9b78d8d`, `3da0a51`, `ef3ae55`, `24e486e`). They are not compiled or hardware-validated yet. The post-implementation review (§11.9) found three blocking defects (R1 stack, R2 biased $\hat{J}$, R3 inactive frequency gate) that must be fixed before the first hardware run.
 
 ### 11.8 Applicability to Small Motors and the 90 RPM Tier
 
@@ -357,18 +385,124 @@ The following design has been reviewed against the analysis above and applies to
 *   Their loop bandwidth reaches the 15 Hz cap and their harmonics have higher orders, so $k\omega$ crosses the sensitivity peak already at Tier 1–2: **action 3 is mandatory** for them.
 *   Action 1 must use the angle-domain window: light rotors reach 0.2 tr in a few tens of ms.
 *   Low-resolution internal encoders (decimation > 1) make actions 4–5 more important than on the reference servo (decimation = 1).
-*   Remaining limitation: stick-slip and magnetic-stiffness resonance on steppers ($P = 50$, orders 50/100) are not addressed by this design; Tier 0 stays the reference there. The frequency gate of action 6 does not exclude their orders at 90 RPM (H50 = 75 Hz, H100 = 150 Hz, both < 600 Hz); the top tier is rather limited by torque headroom and by the low stepper inertia (high $J\alpha_{peak}$ sensitivity to $\varepsilon$).
+*   Remaining limitation: stick-slip and magnetic-stiffness resonance on steppers ($P = 50$, orders 50/100) are not addressed by this design; Tier 0 stays the reference there. The frequency gate of action 6 does not exclude their orders at 90 RPM (H50 = 75 Hz, H100 = 150 Hz, both < 600 Hz) with decimation 1; with a low-resolution encoder the corrected gate $0.2 f_{base}/\text{decimation}$ excludes H100 at 90 RPM from decimation 6 upward (gate ≈ 133 Hz at 4 kHz) and H50 from decimation 11 upward (§11.9 R3); the top tier is rather limited by torque headroom and by the low stepper inertia (high $J\alpha_{peak}$ sensitivity to $\varepsilon$).
 
 #### 11.8.2 Why 90 RPM becomes valid again
 *   The 60 RPM cap protected against the $\varepsilon S$ artifact, not against a sampling limit. With action 3, tier vectors stay valid above the loop bandwidth.
-*   Reference servo at 90 RPM: H36 = 54 Hz, H108 = 162 Hz — both below the 600 Hz gate.
+*   Reference servo at 90 RPM: H36 = 54 Hz, H108 = 162 Hz — both below the 600 Hz gate (decimation 1).
 *   A wider speed span (12 → 90 RPM, $S$ from 0.25 to 0.71) improves the conditioning of the $\hat{J}$ fit (action 3) and of any residual speed model (action 9).
-*   Constraints: torque headroom (action 6), encoder latency compensation (action 4), and 1 rev windows (action 7) — 1 rev + warm-up ≈ 1.3 s per direction at 90 RPM.
+*   Constraints: torque headroom (action 6), encoder latency compensation (action 4 / §11.9 R4), and 1 rev windows (action 7) — 1 rev + warm-up ≈ 1.3 s per direction at 90 RPM.
 
 #### 11.8.3 Why 1 rev FWD + 1 rev BWD
-*   A full mechanical revolution is the only window that is integer-periodic for all selected orders at once; partial windows (current scale pass ≈ 0.3 rev) are integer-periodic only for the main harmonic and leak the 19 others into the projection.
+*   A full mechanical revolution is the only window that is integer-periodic for all selected orders at once; partial windows (such as the former ≈ 0.3 rev scale pass, replaced in `3da0a51`) are integer-periodic only for the main harmonic and leak the 19 others into the projection.
 *   FWD/BWD symmetry is required by action 3 (sensitivity conjugated in reverse) and cancels direction-dependent friction.
 *   2 rev is not needed once leakage is removed: it only halves noise variance at twice the time.
 
-**Validation criterion**: after actions 1–7, the tier vectors (amplitude **and** phase) of the main harmonics must agree within the noise floor across Tiers 0–3 up to 90 RPM, the fitted `speed_delta` must be ≈ 0, the fitted $\hat{J}$ must be lower than the current pulse value on the reference servo (expected $\varepsilon$ of +10 to +55 %), and $\tau_{lead}$ should fall in the 0.3–0.7 ms range. A Tier 3 / Tier 0 amplitude ratio close to the residual $\hat{J}/J$ before the fix confirms the inertia hypothesis.
+**Validation criterion** (to be checked on hardware once the §11.9 blocking items are fixed):
+1. The reconstructed tier vectors (amplitude **and** phase) of the main harmonics agree within the noise floor across Tiers 0–3 up to 90 RPM.
+2. The diagnostic speed fit (`diag_fit`) is ≈ 0.
+3. The tier-fitted $\hat{J}$ (§11.9 R2) and the new differential-pulse $J$ (action 1) agree with each other, and both are lower than the former single-pulse value on the reference servo (399.8 scaled; expected former bias $\varepsilon$ of +10 to +55 %).
+4. $\tau_{lead}$ falls in the 0.3–0.7 ms range.
+
+On a log recorded with the former code, a Tier 3 / Tier 0 amplitude ratio close to the residual $\hat{J}/J$ confirms the inertia hypothesis.
+
+### 11.9 Post-Implementation Review of Actions 1–10 (commits `afc0c93` → `24e486e`)
+
+Code review of the §11.7 implementation in `TMC4671_cogging.cpp`. The firmware has **not been compiled** for this review (no ARM toolchain on the review machine) and **not run on hardware**; findings come from reading the code and from the §11.1 error model. Items are ordered by severity. Each item gives the defect, why it matters, and the proposed fix.
+
+| ID | Severity | Location | Defect | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| R1 | **Blocking** | `profileMultiSpeedRipple()` | Stack overflow risk from ~2.5 KB of new locals | Implemented (heap `CoggingTierBuffers`, `-fstack-usage` pending) |
+| R2 | **Blocking** | `profileMultiSpeedRipple()` (action 3) | Self-consistent $\hat{J}$ is biased by closed-loop correlation and overwrites `J_phys` | Implemented (mean-centered real $\hat{J}$, `J_phys` preserved, HW validation pending) |
+| R3 | **Blocking** | `profileMultiSpeedRipple()` (action 6) | Frequency gate uses the base rate instead of the decimated rate: it never excludes any harmonic | Implemented (`f_pid_hz` + 600/200 Hz cap + `gated` log) |
+| R4 | Medium | `profileMultiSpeedRipple()` (action 3) | Constant $J_{im}$ is not a delay model and biases $\tau_{lead}$ downward | Implemented (`J_im` removed, 1-D latency scan $\Delta \in [0, 500]\,\mu\text{s}$) |
+| R5 | Medium | `runSysId()` (action 1) | Entry speed not measured, lagging EMA exit speed, no active braking after the pulse | Implemented (P+vel rolling start, 2 ms LS slope, $\omega_{max}$ guard + retry, active braking) |
+| R6 | Medium | `profileMultiSpeedRipple()` (action 9) | Diagnostic fit on $(S - S_0)$ does not match the real-time model $A + \delta S$ | Implemented (per-harmonic `reg_den`, $A_0' = A_0 - \delta S_0$ rebase documented for future enablement) |
+| R7 | Medium | `profileMultiSpeedRipple()` (action 6) | Torque headroom check skipped when $B \approx 0$; 36 RPM floor can exceed the budget | Implemented (`skip_tier3` when `static_demand >= budget` or `tier3_rpm_cap < 36 RPM`) |
+| R8 | Medium | `returnToCenter()` (action 10) | Velocity reference steps to 0 at 30 RPM; exit condition on position only, so the rotor overshoots | Implemented (trapezoidal $a_{max}=1\text{ rev/s}^2$, $|pos|<0.005$ & $|\omega|<0.02$ for 100 ms + 200 ms hold) |
+| R9 | Minor | several | Unidirectional drift during SysID, Tier 0 window on commanded angle, shared `reg_den`, silent rejection, stale comments | Implemented (FWD+BWD Step 2.3, measured-angle Tier 0 window, per-harmonic `reg_den`, rejection log, cleanup) |
+
+#### R1 — Stack overflow risk in `profileMultiSpeedRipple()`
+*   **Defect**: action 3 adds four local arrays `U_c/U_s/A_c/A_s[3][2][COGGING_HARMONICS_COUNT]`, i.e. 4 × 3 × 2 × 20 × 4 B = **1,920 B**, on top of `acc_u_c/acc_u_s/acc_a_c/acc_a_s` (320 B), `tier_amps_dir` (160 B) and `reg_num` (80 B). The frame grows from the 640 B measured in §3 to roughly **3 KB**. The call chain `run()` (352 B) → `profileMultiSpeedRipple()` → `broadcastLog()` → `vsnprintf` with `%f` (typically ≥ 1 KB with newlib) gets close to or over `TMC_THREAD_MEM` (1024 words = 4,096 B).
+*   **Impact**: with `configCHECK_FOR_STACK_OVERFLOW = 2` the overflow hook halts the MCU, possibly while the calibration applies torque. The §3 stack figure is no longer valid.
+*   **Proposed fix**:
+    1. Allocate one heap block for the four tier DFT arrays in `run()` next to the existing DFT buffers (`pvPortMalloc`, ≈ 1.9 KB, freed in `cleanup:`), and pass it through a new `CoggingTierBuffers` struct (`float U_c[3][2][N]`, …). The FreeRTOS heap is in SRAM (see `dma_buffers_not_in_ccmram`), which is fine because these buffers are not used for DMA.
+    2. Keep `tier_amps_dir` and the per-pass accumulators on the stack (≈ 0.5 KB).
+    3. Re-run `-fstack-usage` on `TMC4671_cogging.cpp` and update §3 with the new worst-case figure. Target: ≤ 2.5 KB including `vsnprintf`.
+
+#### R2 — Biased self-consistent $\hat{J}$ (action 3)
+*   **Defect**: the fit solves $\hat{J} = \sum \text{Re}(U A^*) / \sum |A|^2$, i.e. it regresses $U$ on $A$ through the origin. In reality $U_{t,k} = J A_{t,k} + R_k$, where $R_k$ is the cogging residual left after the Tier 0 feedforward ($T_{cog} - T_{comp}$, plus direction-dependent position friction). In closed loop, $R_k$ is precisely what **causes** $A_{t,k}$ (through the loop sensitivity), so $R$ and $A$ are correlated and the through-origin estimator is biased. With a stiff loop ($|S| < 1$) the correlation is negative and $\hat{J}$ is under-estimated. The $[0.3, 1.5] \times J_{phys}$ acceptance band hides the bias instead of removing it.
+*   **Aggravating factor**: the accepted value overwrites `sysid.J_phys`. It is then used for the inertia subtraction in `calibrateScale()`, while the cascade gains remain tuned on the previous $J$.
+*   **Proposed fix**: estimate $J$ only from how $U$ varies **across tiers**, since $R_k$ is speed-invariant (for each direction $d$ and harmonic $k$) while $A_{t,k}$ grows with $\omega_t$:
+    $$U'_{t,d,k} = U_{t,d,k} - \overline{U}_{d,k}, \qquad A'_{t,d,k} = A_{t,d,k} - \overline{A}_{d,k}, \qquad \hat{J} = \frac{\sum_{t,d,k} \text{Re}(U'_{t,d,k}\,A'^{*}_{t,d,k})}{\sum_{t,d,k} |A'_{t,d,k}|^2}$$
+    where the bar denotes the mean over the valid tiers for that $(d,k)$. Subtracting the mean removes the unknown residuals $R_{d,k}$ exactly, which makes the estimator unbiased under the speed-invariant cogging hypothesis. Requirements: at least two valid tiers per $(d,k)$, and only harmonics accepted by the frequency gate (R3).
+    *   Acceptance: report $\hat{J}/J_{phys}$ and the fit residual $\sum |U' - \hat{J}A'|^2 / \sum |U'|^2$ in the log. Do **not** overwrite `sysid.J_phys` until the validation criterion of §11.8 is met on hardware. Use $\hat{J}$ only for the tier reconstruction and phase-lead extraction inside `profileMultiSpeedRipple()`.
+    *   If a physical speed-dependent ripple exists (§2 Step 4.2), it will leak into $\hat{J}$. The normalized fit residual is the diagnostic for this case.
+
+#### R3 — Frequency gate never active (action 6)
+*   **Defect**: `f_gate_hz = min(0.2 * enc.base_loop_hz, 600)` evaluates to 600 Hz at both 4 kHz and 5 kHz. The highest selectable order (127) at 90 RPM gives 127 × 1.5 = 190 Hz, so the gate never excludes anything. The real limit is the **decimated** sampling of $u$ and $\alpha$: both are updated once every `decimation_ratio` base ticks and held in between. The effective sample rate is therefore $f_{pid} = f_{base}/\text{decimation\_ratio}$, as low as 250 Hz (Nyquist 125 Hz). Example: H108 at 90 RPM (162 Hz) folds back with decimation 16.
+*   **Proposed fix**:
+    ```cpp
+    const float f_pid_hz  = enc.base_loop_hz / (float)enc.decimation_ratio;
+    const float f_gate_hz = std::min<float>(0.2f * f_pid_hz, 600.0f); // 600 Hz = 4 kHz real-time roll-off start
+    ```
+    The 600 Hz cap is the start of the roll-off of the 4 kHz real-time path (external encoder). With an internal encoder, the real-time feedforward runs at 1 kHz with a roll-off starting at 200 Hz (§6). In that case the cap should be 200 Hz, so that the calibration does not fit harmonics that the real-time loop attenuates: `f_rolloff_start = tmc.isExtEncTorqueLoopActive() ? 600.0f : 200.0f`.
+    Also apply the gate to `reg_den` (see R9) and log the number of harmonics excluded per tier. The §11.7 action 6 formula and §11.8.1/§11.8.2 are updated accordingly. With decimation 1 (reference servo) the gate stays at 600 Hz and nothing changes. With low-resolution internal encoders the gate becomes active as intended.
+
+#### R4 — $J_{im}$ is not a delay model (action 3)
+*   **Defect**: the fit adds a constant imaginary inertia $J_{im}$, signed by direction (`dir_sign`), shared by all tiers and harmonics. A pure delay $\Delta$ produces $J e^{-j k\omega\Delta}$, whose phase grows with $k\omega$. A constant $J_{im}$ represents neither a delay nor the conjugation of $S$. Because it is signed by direction, it absorbs part of the FWD/BWD phase asymmetry that is then used to estimate $\tau_{lead}$, so $\tau_{lead}$ is biased downward.
+*   **Proposed fix**: remove $J_{im}$, so that $\hat{J}$ is real (R2). Rely on action 4 (ZOH half-sample alignment) for the known part of the delay. If a residual delay must be identified, fit a single scalar $\Delta$ by a 1-D grid search (e.g. 0–500 µs in 25 µs steps) minimizing $\sum |U' - \hat{J}e^{-jk\omega_t\Delta}A'|^2$, then log it as "encoder/actuation latency". Extract $\tau_{lead}$ from $U - \hat{J}A$ with the real $\hat{J}$.
+
+#### R5 — Differential inertia pulse (action 1)
+*   **Defects**:
+    1. The entry speed is not measured. `vel_filt_rad` is initialized with the **commanded** rolling speed, and the energy formula assumes the same entry speed for $T_1$ and $T_2$. The rolling phase is a P-only loop with a breakout feedforward (`kp_sector`, no damping). The same gain on the reference servo gave $\zeta \approx 0.37$ and ≈ 0.9 s settling (§11.2.3), so it has not settled after 250 ms and $\omega_0$ differs between pulses.
+    2. The exit speed comes from an EMA (α = 0.35 per base tick) that lags the true speed during acceleration. The lag differs between $T_1$ and $T_2$, so it does not cancel in $\omega_2^2 - \omega_1^2$.
+    3. **Safety**: after the pulse the torque is simply set to zero. On light rotors ($J_{tmc} \approx 15$–120) $T_2$ over 0.12 rev can reach several hundred RPM, and the rotor coasts freely before the return loop takes over.
+    4. The comment "integer number of pole-pair periods" is unnecessary: cogging work cancels in the $T_2 - T_1$ difference as soon as both pulses cover the same angular window.
+*   **Proposed fix**:
+    1. Replace the rolling P loop with a P + velocity-damping loop. The tuned cascade cannot be used here, because it needs the $J$ this step measures. Require a measured speed within ±10 % of `roll_vel_turns` for 50 ms before starting the pulse.
+    2. Measure entry and exit speeds with the same estimator: a least-squares slope of position over the last 2 ms (8 samples at 4 kHz), so that it has no filter lag. Use the generalized energy balance:
+        $$J = \frac{2(T_2 - T_1)\,\Delta\theta - B\,(W_{v,2} - W_{v,1})}{(\omega_{2,out}^2 - \omega_{2,in}^2) - (\omega_{1,out}^2 - \omega_{1,in}^2)}$$
+    3. Abort the pulse if $|\omega| > \omega_{max}$ (e.g. 300 RPM). After each pulse, actively brake with a velocity loop (torque limited to `0.6 * max_test_torque`) until $|\omega| <$ `roll_vel_turns`, then return to `base_angle`. If $T_2$ aborts on $\omega_{max}$, retry once with $T_2 \leftarrow 0.7\,T_2$ (keeping $T_2 - T_1 \ge 300$).
+
+#### R6 — `speed_delta` model mismatch (action 9)
+*   **Defect**: the diagnostic fit models $A(\omega) = A_0 + \delta\,(S - S_0)$, while `applyTorqueWithAnticogging()` applies $A_0 + \delta\,S$ (`TMC4671.cpp:2016`). It is harmless today because `speed_delta` is forced to 0. If enabled as is, every harmonic is offset by $\delta S_0$ (≈ 8 % of $\delta$ at 3 RPM).
+*   **Proposed fix**: when `speed_delta` is enabled, store a re-based static amplitude $A_0' = A_0 - \delta S_0$ in the table, so that the real-time formula stays unchanged and Flash-compatible. Also apply the regression per harmonic with its own gated `reg_den` (R9).
+
+#### R7 — Torque headroom check (action 6)
+*   **Defects**: the cap is computed only when `B_phys > 1e-3`. If $T_C + \sum A_k$ alone already exceeds the budget (low-$B$ motors, steppers), the 90 RPM tier runs uncapped. Conversely, the 36 RPM floor can itself exceed the budget, and the action 6 term $J\alpha_{peak}$ is not included.
+*   **Proposed fix**:
+    ```cpp
+    float static_demand = sysid.dynamic_friction + sum_amp;
+    if (static_demand >= torque_margin_budget) {
+        skip_tier3 = true;                     // log "Tier 3 skipped: no torque headroom"
+    } else if (sysid.B_phys > 1e-3f) {
+        float w_max = (torque_margin_budget - static_demand) / sysid.B_phys;
+        tier3_rpm = std::min(90.0f, w_max * 60.0f / (2.0f * PI));
+        if (tier3_rpm < 36.0f) skip_tier3 = true;
+    }
+    ```
+    Keep a 15 % margin (`0.85 * max_test_torque`) to cover $J\alpha_{peak}$ until R2 provides a trustworthy $J$. The validity checks treat a skipped tier as `tier_dir_ok = false`.
+
+#### R8 — Return to center overshoot (action 10)
+*   **Defect**: the target position ramps at 20–30 RPM and is clamped to 0, and the velocity reference steps from ±0.4–0.5 rev/s to 0 at that instant. The loop exits on $|pos| < 0.005$ rev only, then the torque is set to 0 while the rotor can still move at up to ≈ 30 RPM, so it overshoots and coasts. At 3 RPM (before action 10) this was benign.
+*   **Proposed fix**: trapezoidal profile with a deceleration limit and a stop condition on speed:
+    $$v_{ref} = \text{sign}(-pos)\cdot\min\bigl(v_{max},\ \sqrt{2\,a_{max}\,|pos|}\bigr), \qquad a_{max} \approx 1\ \text{rev/s}^2$$
+    Integrate `target_pos += v_ref * dt`. Exit when $|pos| < 0.005$ rev **and** $|\omega| < 0.02$ rev/s for 100 ms, then hold position for 200 ms before releasing torque.
+
+#### R9 — Minor findings
+*   **Unidirectional drift during SysID**: Step 2.3 (≥ 1 s settling + measured span at 15 then 45 RPM) and Step 2.5 validation all run forward: ≈ 1.5 rev plus 0.1–0.4 rev (2.5 s at 3–10 RPM). This needs checking on rigs with limited travel. Friction is also identified in one direction only. *Fix*: run each speed FWD then BWD, average $T_C$ and $B$ over both directions (net zero displacement), and log the FWD/BWD asymmetry.
+*   **Tier 0 window on commanded angle**: `acquireTier0Dft()` still accumulates `integrated_distance += fabsf(step)` (commanded angle) instead of measured angle, so action 7 is only partial. *Fix*: accumulate `fabsf(getWrappedError(actual_pos_f, prev_meas_pos_f))` as in the tiers.
+*   **Shared `reg_den`**: the frequency gate is applied per harmonic to `reg_num[i]` but not to `reg_den`, which biases the excluded harmonics toward 0. *Fix*: `float reg_den[COGGING_HARMONICS_COUNT]`, updated under the same gate.
+*   **Silent rejection**: when the $\hat{J}$ fit is rejected (`den_a2 <= 1` or outside the band), nothing is logged. *Fix*: always log `J fit rejected (reason, ratio)`.
+*   **Stale code/comments**: the `CoggingDftBuffers` comment ("eliminate cos(delta_phi) attenuation") is obsolete since action 10. `SYSID_J_PULSE_MS` is unused. `max_order` is now unused in `profileMultiSpeedRipple()`. The Step 2 header log still announces "2-Speed Friction + Dual-Dir Inertia".
+
+#### Verified Correct
+*   **Action 4**: `0.5f * (u[n-1] + u[n-2])` matches the backward second difference of a ZOH double integrator.
+*   **Action 8**: linearity of the residual in `cogging_scale` holds for a linear closed loop. The $2/N$ normalization is correct, and the fallback value is 1.0.
+*   **Action 10**: complex FWD/BWD averaging is consistent with the $A\sin(k\theta + \Phi)$ / `atan2(re, im)` convention. The $\cos(k\omega\tau)$ attenuation at Tier 0 is negligible. The stale-sample counter sits in the decimated block, where `delta_pos` is defined.
+*   **E-stop**: every new loop keeps the `isEstopActive()` / `hasPower()` checks and exits through `stopCalibTimers()` + `applySafeTorque(0)`.
+
+#### Fix Order
+R1 (stack) → R3 (gate) → R2 + R4 (unbiased real $\hat{J}$, `J_phys` not overwritten) → R5 (pulse braking and speed estimation) → R8 (return to center) → R7 → R6 → R9. R1, R3, R7, R8 and R9 are local, low-risk code changes. R2/R4 and R5 change the identification and must be validated on hardware against the §11.8 criterion.
 

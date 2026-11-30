@@ -67,7 +67,7 @@ struct CoggingSysIdResult {
 	CoggingCascadeController ctrl;
 };
 
-// Heap-allocated DFT accumulators (separated FWD/BWD buffers eliminate cos(delta_phi) attenuation)
+// Heap-allocated DFT accumulators (separate FWD/BWD buffers for complex averaging)
 struct CoggingDftBuffers {
 	float* iq_acc_cos = nullptr;
 	float* iq_acc_sin = nullptr;
@@ -81,6 +81,17 @@ struct CoggingDftBuffers {
 	uint32_t fwd_samples = 0;
 	uint32_t bwd_samples = 0;
 	bool dual_dir_separated = false;
+};
+
+// Heap-allocated multi-speed tier DFT buffers (prevents ~2 KB stack frame in profileMultiSpeedRipple)
+struct CoggingTierBuffers {
+	static constexpr size_t NUM_TIERS = 3;
+	static constexpr size_t NUM_DIRS = 2;
+	static constexpr size_t NUM_HARMONICS = 20;
+	float U_c[NUM_TIERS][NUM_DIRS][NUM_HARMONICS];
+	float U_s[NUM_TIERS][NUM_DIRS][NUM_HARMONICS];
+	float A_c[NUM_TIERS][NUM_DIRS][NUM_HARMONICS];
+	float A_s[NUM_TIERS][NUM_DIRS][NUM_HARMONICS];
 };
 
 // Dedicated calibrator encapsulating the entire 8-stage cogging & multi-speed ripple pipeline
@@ -107,7 +118,7 @@ private:
 	bool validateTracking(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, char* errBuf, size_t errBufSize, const char** err);
 	bool acquireTier0Dft(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, CoggingDftBuffers& buf, const char** err);
 	bool extractHarmonics(const CoggingDftBuffers& buf, int& main_h, uint16_t& max_order, const char** err);
-	bool profileMultiSpeedRipple(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, int main_h, uint16_t max_order, const char** err);
+	bool profileMultiSpeedRipple(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, CoggingTierBuffers& tierBuf, int main_h, const char** err);
 	bool calibrateScale(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, int main_h, const char** err);
 	bool returnToCenter(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, const char** err);
 };
