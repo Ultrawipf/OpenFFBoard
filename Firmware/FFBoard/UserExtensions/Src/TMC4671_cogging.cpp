@@ -379,42 +379,135 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 		mean_trq_speeds[0], mean_trq_speeds[1], sysid.dynamic_friction, sysid.B_phys);
 	if (!safeDelay(300)) { *err = "Abort: Emergency stop engaged"; return false; }
 
-	// --- Step 2.3: Dual-direction Inertia J corrected for Coulomb friction Tc ---
-	broadcastLog(0, "Step 2.3: Measuring Inertia J (dual-dir pulse, net torque = T_pulse - Tc)...");
-	float j_torque_min = std::min<float>(sysid.dynamic_friction + 700.0f, sysid.max_test_torque * 0.75f);
-	float j_torque = clip<float, float>(breakout_torque * 3.5f, j_torque_min, sysid.max_test_torque * 0.75f);
-	float net_j_torque = std::max<float>(100.0f, j_torque - sysid.dynamic_friction);
+	// --- Step 2.3: Differential Inertia J in the angle domain (rolling start, Action 1) ---
+	// Two torques T1 < T2 per direction starting from the same rolling speed & angle over the same angular window d_theta.
+	// Energy balance: J = 2*(T2 - T1)*d_theta / (w2_exit^2 - w1_exit^2), cancelling Tc and cogging work.
+	broadcastLog(0, "Step 2.3: Measuring Inertia J (differential angle-domain pulse)...");
+	float t1_min = std::min<float>(breakout_torque * 1.6f, sysid.max_test_torque * 0.45f);
+	float t1_torque = clip<float, float>(sysid.dynamic_friction + 400.0f, t1_min, sysid.max_test_torque * 0.45f);
+	float t2_torque = clip<float, float>(std::max<float>(breakout_torque * 3.5f, t1_torque * 1.8f), t1_torque + 300.0f, sysid.max_test_torque * 0.78f);
+
+	// Choose angular window as integer number of pole-pair periods (~0.10 to 0.15 rev)
+	uint16_t pole_pairs = std::max<uint16_t>(1, tmc.conf.motconf.pole_pairs);
+	float cog_period = 1.0f / (float)pole_pairs;
+	int n_periods = std::max<int>(1, (int)roundf(0.12f / cog_period));
+	float d_theta_turns = clip<float, float>((float)n_periods * cog_period, 0.08f, 0.20f);
+	float d_theta_rad = d_theta_turns * 2.0f * PI;
+	const float roll_vel_turns = 10.0f / 60.0f; // 10 RPM rolling start (above stiction)
+
 	float j_sum = 0.0f;
 	int j_valid_cnt = 0;
+	float max_viscous_ratio = 0.0f;
+	float base_angle = tmc.getAbsolutePosition();
 
 	for (int dir = 0; dir < 2 && !isEstopActive() && tmc.hasPower(); dir++) {
 		float sign = (dir == 0) ? 1.0f : -1.0f;
-		start_pos = tmc.getAbsolutePosition();
-		uint32_t j_start_us = micros();
-		uint32_t j_target_us = j_start_us + (SYSID_J_PULSE_MS * 1000);
+		float w_exit_rad[2] = {0.0f, 0.0f};
+		float vis_work_diff[2] = {0.0f, 0.0f}; // integral of w d_theta = sum(w * |dpos|)
+		bool pulse_ok[2] = {false, false};
+		const float pulse_torques[2] = {t1_torque, t2_torque};
 
-		tmc.applySafeTorque(sign * j_torque);
-		while (((micros() - j_target_us) & 0x80000000) && !isEstopActive() && tmc.hasPower()) {
-			if (fabsf(tmc.getAbsolutePosition() - start_pos) > 0.20f) break;
-			refreshWatchdog();
-		}
-		uint32_t j_end_us = micros();
-		float end_pos = tmc.getAbsolutePosition();
-		tmc.applySafeTorque(0);
-		if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+		for (int p_idx = 0; p_idx < 2 && !isEstopActive() && tmc.hasPower(); p_idx++) {
+			// Return to base_angle so both pulses traverse the exact same cogging window
+			uint32_t ret_start = HAL_GetTick();
+			float ret_pos = tmc.getAbsolutePosition();
+			uint32_t next_tick = micros();
+			tmc.startCalibTimers(TIM_TMC_ARR);
+			while (fabsf(tmc.getAbsolutePosition() - base_angle) > 0.004f && (HAL_GetTick() - ret_start) < 2500 && !isEstopActive() && tmc.hasPower()) {
+				next_tick += enc.base_period_us;
+				ret_pos += (ret_pos > base_angle) ? (-0.35f * dt_sec) : (0.35f * dt_sec);
+				float cmd = clip<float, float>((ret_pos - tmc.getAbsolutePosition()) * kp_sector, -sysid.max_test_torque * 0.6f, sysid.max_test_torque * 0.6f);
+				tmc.applySafeTorque(cmd);
+				refreshWatchdog();
+				waitNextTick(next_tick);
+			}
+			tmc.stopCalibTimers();
+			tmc.applySafeTorque(0);
+			if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+			if (!safeDelay(120)) { *err = "Abort: Emergency stop engaged"; return false; }
 
-		float dt_j = (float)(j_end_us - j_start_us) / 1000000.0f;
-		float d_pos_rad = fabsf(end_pos - start_pos) * 2.0f * PI;
-		if (d_pos_rad > 0.005f && dt_j > 0.005f) {
-			j_sum += (net_j_torque * dt_j * dt_j) / (2.0f * d_pos_rad);
-			j_valid_cnt++;
+			// Rolling start: bring rotor to roll_vel_turns in the pulse direction for 250 ms
+			uint32_t roll_start = HAL_GetTick();
+			float roll_target = tmc.getAbsolutePosition();
+			next_tick = micros();
+			tmc.startCalibTimers(TIM_TMC_ARR);
+			while ((HAL_GetTick() - roll_start) < 250 && !isEstopActive() && tmc.hasPower()) {
+				next_tick += enc.base_period_us;
+				roll_target += sign * roll_vel_turns * dt_sec;
+				float cur_p = tmc.getAbsolutePosition();
+				float cmd = clip<float, float>((roll_target - cur_p) * kp_sector + sign * breakout_torque * 0.6f, -sysid.max_test_torque * 0.6f, sysid.max_test_torque * 0.6f);
+				tmc.applySafeTorque(cmd);
+				refreshWatchdog();
+				waitNextTick(next_tick);
+			}
+			if (isEstopActive()) { tmc.stopCalibTimers(); tmc.applySafeTorque(0); *err = "Abort: Emergency stop engaged"; return false; }
+
+			// Apply constant torque pulse over d_theta_turns and measure exit velocity
+			float pulse_start_pos = tmc.getAbsolutePosition();
+			float prev_p = pulse_start_pos;
+			uint32_t prev_us = micros();
+			uint32_t pulse_start_us = prev_us;
+			float vel_filt_rad = sign * roll_vel_turns * 2.0f * PI;
+			float int_w_dtheta = 0.0f;
+			bool reached = false;
+
+			tmc.applySafeTorque(sign * pulse_torques[p_idx]);
+			while ((micros() - pulse_start_us) < 600000 && !isEstopActive() && tmc.hasPower()) {
+				next_tick += enc.base_period_us;
+				uint32_t now_us = micros();
+				float cur_p = tmc.getAbsolutePosition();
+				float dp = cur_p - prev_p;
+				float dt_step = (float)(now_us - prev_us) / 1000000.0f;
+				if (dt_step > 1e-6f) {
+					float w_inst = (dp / dt_step) * 2.0f * PI;
+					vel_filt_rad += 0.35f * (w_inst - vel_filt_rad);
+					int_w_dtheta += fabsf(vel_filt_rad) * fabsf(dp) * 2.0f * PI;
+				}
+				prev_p = cur_p;
+				prev_us = now_us;
+
+				if (sign * (cur_p - pulse_start_pos) >= d_theta_turns) {
+					reached = true;
+					break;
+				}
+				refreshWatchdog();
+				waitNextTick(next_tick);
+			}
+			tmc.stopCalibTimers();
+			tmc.applySafeTorque(0);
+			if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+
+			if (reached && fabsf(vel_filt_rad) > 0.5f) {
+				w_exit_rad[p_idx] = fabsf(vel_filt_rad);
+				vis_work_diff[p_idx] = int_w_dtheta;
+				pulse_ok[p_idx] = true;
+			}
+			if (!safeDelay(250)) { *err = "Abort: Emergency stop engaged"; return false; }
 		}
-		if (!safeDelay(350)) { *err = "Abort: Emergency stop engaged"; return false; }
+
+		if (pulse_ok[0] && pulse_ok[1]) {
+			float dw2 = (w_exit_rad[1] * w_exit_rad[1]) - (w_exit_rad[0] * w_exit_rad[0]);
+			float dT = t2_torque - t1_torque;
+			if (dw2 > 1.0f && dT > 50.0f) {
+				// Correct differential work for viscous difference B * (int w2 dtheta - int w1 dtheta)
+				float net_work = dT * d_theta_rad - sysid.B_phys * (vis_work_diff[1] - vis_work_diff[0]);
+				if (net_work > 0.2f * dT * d_theta_rad) {
+					j_sum += (2.0f * net_work) / dw2;
+					j_valid_cnt++;
+				}
+				float net_t2 = std::max<float>(100.0f, t2_torque - sysid.dynamic_friction);
+				float vis_ratio = (sysid.B_phys * w_exit_rad[1]) / net_t2;
+				if (vis_ratio > max_viscous_ratio) max_viscous_ratio = vis_ratio;
+			}
+		}
 	}
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 	if (j_valid_cnt == 0) { *err = "Abort: Motor did not move during inertia measurement"; return false; }
 
 	sysid.J_phys = j_sum / (float)j_valid_cnt;
+	if (max_viscous_ratio > 0.10f) {
+		broadcastLog(0, "Warning: Viscous torque during J pulse reached %.0f%% of net torque", max_viscous_ratio * 100.0f);
+	}
 	float J_scaled = sysid.J_phys * 100.0f;
 
 	// --- Step 2.4: Cascade Pole Placement (Kp, Kv, Ki) ---
