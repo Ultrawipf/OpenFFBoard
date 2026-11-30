@@ -1072,15 +1072,18 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		}
 
 		float s_val = cur_tier_vel / (cur_tier_vel + TMC4671::COGGING_RIPPLE_CORNER_VEL);
+		float v0 = enc.calib_rpm / 60.0f;
+		float s0 = v0 / (v0 + TMC4671::COGGING_RIPPLE_CORNER_VEL);
+		float ds = s_val - s0;
 		float main_amp_tier = 0.5f * (tier_amps_dir[0][main_h] + tier_amps_dir[1][main_h]);
 		bool tier_outlier = (main_amp_tier > tmc.cogging_harmonics[main_h].amplitude * 1.8f);
 		if (!tier_outlier) {
-			reg_den += s_val * s_val;
+			reg_den += ds * ds;
 			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 				if (tmc.cogging_harmonics[i].amplitude > 0.0f &&
 					((float)tmc.cogging_harmonics[i].order * cur_tier_vel <= f_gate_hz)) {
 					float amp_tier = 0.5f * (tier_amps_dir[0][i] + tier_amps_dir[1][i]);
-					reg_num[i] += s_val * (amp_tier - tmc.cogging_harmonics[i].amplitude);
+					reg_num[i] += ds * (amp_tier - tmc.cogging_harmonics[i].amplitude);
 				}
 			}
 			if (t >= 1 && ((float)tmc.cogging_harmonics[main_h].order * cur_tier_vel <= f_gate_hz)) {
@@ -1101,9 +1104,13 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			tier_outlier ? " [IGNORED]" : "");
 	}
 
-	// Force speed_delta = 0 until inertia/self-consistent J calibration is validated (Action 5).
-	(void)reg_den;
-	(void)reg_num;
+	// Action 5/9: keep speed_delta = 0 until field logs confirm residual speed dependence; log diagnostic fit on (S_m - S_0).
+	int16_t diag_main_delta = 0;
+	if (reg_den > 1e-4f && tmc.cogging_harmonics[main_h].amplitude > 0.0f) {
+		float base_a = tmc.cogging_harmonics[main_h].amplitude;
+		float delta_max = clip<float, float>(reg_num[main_h] / reg_den, -base_a * 0.3f, base_a * 0.5f);
+		diag_main_delta = (int16_t)clip<float, float>(delta_max, -15000.0f, 15000.0f);
+	}
 	for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 		tmc.cogging_harmonics[i].speed_delta = 0;
 	}
@@ -1111,8 +1118,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		// Remove hardcoded 0.5ms 1kHz ZOH offset and cap lead time to prevent >90 deg over-phasing on high harmonics (e.g. H108).
 		tmc.cogging_phase_lead_time = clip<float, float>(tau_lead_sum / (float)tau_lead_cnt, 0.0001f, 0.0015f);
 	}
-	broadcastLog(0, "Ripple fit done -> H%u speed_delta:%d | PhaseLead: %.2f ms",
-		tmc.cogging_harmonics[main_h].order, tmc.cogging_harmonics[main_h].speed_delta, tmc.cogging_phase_lead_time * 1000.0f);
+	broadcastLog(0, "Ripple fit done -> H%u speed_delta:%d (diag_fit:%d) | PhaseLead: %.2f ms",
+		tmc.cogging_harmonics[main_h].order, tmc.cogging_harmonics[main_h].speed_delta, diag_main_delta, tmc.cogging_phase_lead_time * 1000.0f);
 	return true;
 }
 
