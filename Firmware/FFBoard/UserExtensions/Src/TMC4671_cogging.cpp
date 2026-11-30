@@ -1117,147 +1117,147 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 }
 
 // ============================================================================
-// Step 4.5/4: Fine-Tuning Cogging Scale (Secant + Gradient Descent)
+// Step 4.5/4: Fine-Tuning Cogging Scale (2-Point Linear Fit, 1 rev FWD + BWD, Action 8)
 // ============================================================================
 
 bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, int main_h, const char** err) {
 	if (main_h == -1 || !tmc.hasPower()) return true;
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
-	float actual_pos_f = tmc.getAbsolutePosition();
-	float target_rpm = (actual_pos_f > 0.0f) ? -enc.calib_rpm : enc.calib_rpm;
-	float scale_target_vel = target_rpm / 60.0f;
 	float dt_sec = (float)enc.base_period_us / 1000000.0f;
+	float scale_rpm = std::max<float>(enc.calib_rpm, 12.0f);
+	float scale_vel_mag = scale_rpm / 60.0f;
 
-	broadcastLog(0, "STEP 4.5/4: Fine-tuning Cogging Scale (Main harmonic: H%u, Amp: %.1f)",
-		tmc.cogging_harmonics[main_h].order, tmc.cogging_harmonics[main_h].amplitude);
+	broadcastLog(0, "STEP 4.5/4: Linear Cogging Scale Fit (Main harmonic: H%u, Amp: %.1f, %.0f RPM, 1 rev FWD+BWD)",
+		tmc.cogging_harmonics[main_h].order, tmc.cogging_harmonics[main_h].amplitude, scale_rpm);
 
-	float currentTestScale = 0.0f;
-	float scaleZero = 0.0f, errorAtScaleZero = 0.0f;
-	float scaleOne = 1.0f, errorAtScaleOne = 0.0f;
-	float gradientLearningRate = 0.0f;
-	float previousResidualError = 0.0f;
-	float optimalScaleFound = 0.0f;
-	float lowestAbsoluteError = 9999999.0f;
+	// Residual is linear in scale: R(s) = R(0) + s * (R(1) - R(0)) => s_opt = -R(0) / (R(1) - R(0)).
+	// Measure at scale = 0.0 and scale = 1.0 over 1.0 rev FWD + 1.0 rev BWD with 2/N normalization.
+	const float test_scales[2] = {0.0f, 1.0f};
+	float res_at_scale[2] = {0.0f, 0.0f};
+	bool scale_ok[2] = {false, false};
 
-	for (int iter = 0; iter < 8 && !isEstopActive() && tmc.hasPower(); iter++) {
-		if (iter > 0 && !safeDelay(150)) { *err = "Abort: Emergency stop engaged"; return false; }
-		actual_pos_f = tmc.getAbsolutePosition();
+	for (int s_idx = 0; s_idx < 2 && !isEstopActive() && tmc.hasPower(); s_idx++) {
+		if (s_idx > 0 && !safeDelay(150)) { *err = "Abort: Emergency stop engaged"; return false; }
+		tmc.cogging_scale = test_scales[s_idx];
 
-		if (iter == 0) {
-			currentTestScale = 0.0f;
-			scaleZero = currentTestScale;
-		} else if (iter == 1) {
-			currentTestScale = 1.0f;
-			scaleOne = currentTestScale;
-		} else if (iter == 2) {
-			gradientLearningRate = (fabsf(errorAtScaleOne - errorAtScaleZero) > 1.0f)
-				? fabsf((scaleOne - scaleZero) / (errorAtScaleOne - errorAtScaleZero))
-				: 0.0f;
-			currentTestScale = scaleOne + errorAtScaleOne * gradientLearningRate;
-		} else {
-			currentTestScale = currentTestScale + previousResidualError * (gradientLearningRate * 0.5f);
-		}
+		float dir_dot_sum = 0.0f;
+		int dir_ok_cnt = 0;
+		const int8_t s_dirs[2] = {1, -1};
 
-		currentTestScale = clip<float, float>(currentTestScale, -2.0f, 2.0f);
-		tmc.cogging_scale = currentTestScale;
+		for (int d = 0; d < 2 && !isEstopActive() && tmc.hasPower(); d++) {
+			float signed_vel = (s_dirs[d] == 1) ? scale_vel_mag : -scale_vel_mag;
+			float actual_pos_f = tmc.getAbsolutePosition();
+			float target_pos_move = actual_pos_f;
+			float segment_dist = 0.0f;
+			float segment_target = 1.0f; // Action 7: full 1.0 rev of measured angle
 
-		float target_pos_move = actual_pos_f;
-		float segment_dist = 0.0f;
-		float periods = ceilf(0.3f * (float)tmc.cogging_harmonics[main_h].order);
-		float segment_target = 1.0f; // Action 7: full 1.0 rev of measured angle (integer-periodic for all orders)
+			float acc_re = 0.0f, acc_im = 0.0f;
+			uint32_t samples = 0;
+			uint32_t next_tick = micros();
+			uint32_t iter_start_tick = HAL_GetTick();
+			uint32_t iter_timeout = (uint32_t)((segment_target * 60000.0f) / scale_rpm) + 3500;
+			uint32_t dec_cnt = 0;
+			float iq_cmd = 0.0f, prev_iq_cmd = 0.0f, prev2_iq_cmd = 0.0f, iq_mag_raw = 0.0f;
+			float scale_prev_pos = actual_pos_f;
+			float scale_prev_vel = signed_vel;
+			float scale_meas_start_pos = actual_pos_f;
+			bool scale_meas_started = false;
 
-		float acc_re = 0.0f, acc_im = 0.0f;
-		uint32_t samples = 0;
-		uint32_t next_tick = micros();
-		uint32_t iter_start_tick = HAL_GetTick();
-		uint32_t iter_timeout = (uint32_t)((segment_target * 60000.0f) / enc.calib_rpm) + 3500;
-		uint32_t dec_cnt = 0;
-		float iq_cmd = 0.0f, prev_iq_cmd = 0.0f, prev2_iq_cmd = 0.0f, iq_mag_raw = 0.0f;
-		float scale_prev_pos = actual_pos_f;
-		float scale_prev_vel = scale_target_vel;
-		float scale_meas_start_pos = actual_pos_f;
-		bool scale_meas_started = false;
+			sysid.ctrl.reset(signed_vel);
+			tmc.startCalibTimers(TIM_TMC_ARR);
+			while (segment_dist < segment_target && (HAL_GetTick() - iter_start_tick) < iter_timeout && !isEstopActive() && tmc.hasPower()) {
+				next_tick += enc.base_period_us;
+				float step = signed_vel * dt_sec;
+				target_pos_move += step;
+				actual_pos_f = tmc.getAbsolutePosition();
+				// Evaluate harmonic phase using getFilteredPosition() to match DFT and turn() phase origin.
+				float filt_pos_f = tmc.getFilteredPosition();
 
-		sysid.ctrl.reset(scale_target_vel);
-		tmc.startCalibTimers(TIM_TMC_ARR);
-		while (segment_dist < segment_target && (HAL_GetTick() - iter_start_tick) < iter_timeout && !isEstopActive() && tmc.hasPower()) {
-			next_tick += enc.base_period_us;
-			float step = scale_target_vel * dt_sec;
-			target_pos_move += step;
-			actual_pos_f = tmc.getAbsolutePosition();
-			// Evaluate harmonic phase using getFilteredPosition() to match DFT and turn() phase origin.
-			float filt_pos_f = tmc.getFilteredPosition();
+				if (dec_cnt % enc.decimation_ratio == 0) {
+					float error = target_pos_move - actual_pos_f;
+					float raw_vel = (actual_pos_f - scale_prev_pos) / enc.dt_decimated;
+					float accel_rad = ((raw_vel - scale_prev_vel) / enc.dt_decimated) * 2.0f * PI;
+					scale_prev_pos = actual_pos_f;
+					scale_prev_vel = raw_vel;
 
-			if (dec_cnt % enc.decimation_ratio == 0) {
-				float error = target_pos_move - actual_pos_f;
-				float raw_vel = (actual_pos_f - scale_prev_pos) / enc.dt_decimated;
-				float accel_rad = ((raw_vel - scale_prev_vel) / enc.dt_decimated) * 2.0f * PI;
-				scale_prev_pos = actual_pos_f;
-				scale_prev_vel = raw_vel;
+					float iq_inertia = sysid.J_phys * accel_rad;
+					float iq_pid = sysid.ctrl.update(error, signed_vel, raw_vel, enc.dt_decimated, sysid.max_test_torque);
+					float iq_ff = ((signed_vel > 0.0f) ? sysid.dynamic_friction : -sysid.dynamic_friction) + (sysid.B_phys * 2.0f * PI * signed_vel);
+					prev2_iq_cmd = prev_iq_cmd;
+					prev_iq_cmd = iq_cmd;
+					iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
-				float iq_inertia = sysid.J_phys * accel_rad;
-				float iq_pid = sysid.ctrl.update(error, scale_target_vel, raw_vel, enc.dt_decimated, sysid.max_test_torque);
-				float iq_ff = ((target_rpm > 0) ? sysid.dynamic_friction : -sysid.dynamic_friction) + (sysid.B_phys * 2.0f * PI * scale_target_vel);
-				prev2_iq_cmd = prev_iq_cmd;
-				prev_iq_cmd = iq_cmd;
-				iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
+					// ZOH double-integrator alignment: backward second difference responds to 0.5*(u[n-1] + u[n-2]).
+					iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia;
+				}
+				dec_cnt++;
 
-				// ZOH double-integrator alignment: backward second difference responds to 0.5*(u[n-1] + u[n-2]).
-				iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia;
-			}
-			dec_cnt++;
-
-			// Evaluate calibration feedforward at every base tick to match real-time update cadence (Action 5).
-			{
-				float angle_rad = filt_pos_f * 2.0f * PI;
-				float compensation = 0.0f;
-				for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
-					if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
-						compensation += tmc.cogging_harmonics[i].amplitude * arm_sin_f32(angle_rad * tmc.cogging_harmonics[i].order + tmc.cogging_harmonics[i].phase);
+				// Evaluate calibration feedforward at every base tick to match real-time update cadence (Action 5).
+				{
+					float angle_rad = filt_pos_f * 2.0f * PI;
+					float compensation = 0.0f;
+					for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+						if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
+							compensation += tmc.cogging_harmonics[i].amplitude * arm_sin_f32(angle_rad * tmc.cogging_harmonics[i].order + tmc.cogging_harmonics[i].phase);
+						}
 					}
+					tmc.applySafeTorque(clip<float, float>(iq_cmd + (tmc.cogging_scale * compensation), -sysid.max_test_torque, sysid.max_test_torque));
 				}
-				tmc.applySafeTorque(clip<float, float>(iq_cmd + (tmc.cogging_scale * compensation), -sysid.max_test_torque, sysid.max_test_torque));
-			}
 
-			if (HAL_GetTick() - iter_start_tick > 450) {
-				if (!scale_meas_started) {
-					scale_meas_started = true;
-					scale_meas_start_pos = actual_pos_f;
+				if (HAL_GetTick() - iter_start_tick > 600) {
+					if (!scale_meas_started) {
+						scale_meas_started = true;
+						scale_meas_start_pos = actual_pos_f;
+					}
+					segment_dist = fabsf(actual_pos_f - scale_meas_start_pos);
+					float s, c;
+					arm_sin_cos_f32(filt_pos_f * 360.0f * tmc.cogging_harmonics[main_h].order, &s, &c);
+					acc_re += iq_mag_raw * c;
+					acc_im += iq_mag_raw * s;
+					samples++;
 				}
-				segment_dist = fabsf(actual_pos_f - scale_meas_start_pos);
-				float s, c;
-				arm_sin_cos_f32(filt_pos_f * 360.0f * tmc.cogging_harmonics[main_h].order, &s, &c);
-				acc_re += iq_mag_raw * c;
-				acc_im += iq_mag_raw * s;
-				samples++;
+				refreshWatchdog();
+				waitNextTick(next_tick);
 			}
-			refreshWatchdog();
-			waitNextTick(next_tick);
+			tmc.stopCalibTimers();
+			tmc.applySafeTorque(0);
+			if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+
+			if (samples > 10) {
+				// 2/N normalization matches harmonic amplitude units (Action 8)
+				float norm = 2.0f / (float)samples;
+				float re = acc_re * norm;
+				float im = acc_im * norm;
+				float dot = re * sinf(tmc.cogging_harmonics[main_h].phase) + im * cosf(tmc.cogging_harmonics[main_h].phase);
+				dir_dot_sum += dot;
+				dir_ok_cnt++;
+			}
+			if (d == 0 && !safeDelay(150)) { *err = "Abort: Emergency stop engaged"; return false; }
 		}
-		tmc.stopCalibTimers();
-		tmc.applySafeTorque(0);
-		if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
-		if (samples == 0) break;
 
-		float re = acc_re / (float)samples;
-		float im = acc_im / (float)samples;
-		float dot = re * sinf(tmc.cogging_harmonics[main_h].phase) + im * cosf(tmc.cogging_harmonics[main_h].phase);
-		previousResidualError = dot;
-
-		if (fabsf(dot) < lowestAbsoluteError) {
-			lowestAbsoluteError = fabsf(dot);
-			optimalScaleFound = currentTestScale;
+		if (dir_ok_cnt > 0) {
+			res_at_scale[s_idx] = dir_dot_sum / (float)dir_ok_cnt;
+			scale_ok[s_idx] = true;
+			broadcastLog(0, "Scale Pt %d/2: Scale %.2f -> Residual %.2f Iq (2/N)", s_idx + 1, test_scales[s_idx], res_at_scale[s_idx]);
 		}
-		if (iter == 0) errorAtScaleZero = dot;
-		if (iter == 1) errorAtScaleOne = dot;
+	}
 
-		broadcastLog(0, "Scale Iter %d/8: Scale %.4f -> Residual %.2f Iq", iter + 1, currentTestScale, dot);
+	float optimalScaleFound = 1.0f;
+	float estimatedResidual = 0.0f;
+	if (scale_ok[0] && scale_ok[1]) {
+		float slope = res_at_scale[1] - res_at_scale[0];
+		if (fabsf(slope) > 1.0f) {
+			optimalScaleFound = clip<float, float>(-res_at_scale[0] / slope, 0.0f, 1.5f);
+		}
+		estimatedResidual = fabsf(res_at_scale[0] + optimalScaleFound * slope);
+	} else if (scale_ok[1]) {
+		estimatedResidual = fabsf(res_at_scale[1]);
 	}
 
 	tmc.cogging_scale = optimalScaleFound;
 	tmc.cogging_enabled = true;
-	broadcastLog(0, "Optimal cogging scale identified: %.4f (Err: %.2f)", optimalScaleFound, lowestAbsoluteError);
+	broadcastLog(0, "Optimal cogging scale identified: %.4f (Err: %.2f)", optimalScaleFound, estimatedResidual);
 	return true;
 }
 
