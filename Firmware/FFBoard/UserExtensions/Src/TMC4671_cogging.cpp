@@ -528,6 +528,7 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 			uint32_t dec_cnt = 0;
 			float iq_cmd = 0.0f;
 			float prev_iq_cmd = 0.0f;
+			float prev2_iq_cmd = 0.0f;
 			float iq_mag_raw = 0.0f;
 
 			tmc.startCalibTimers(TIM_TMC_ARR);
@@ -554,11 +555,12 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 					float iq_inertia = sysid.J_phys * current_accel_rad;
 					float iq_pid = sysid.ctrl.update(error, target_vel_turns, current_vel_turns, enc.dt_decimated, sysid.max_test_torque);
 					float iq_ff = ((target_rpm > 0) ? sysid.dynamic_friction : -sysid.dynamic_friction) + (sysid.B_phys * 2.0f * PI * target_vel_turns);
+					prev2_iq_cmd = prev_iq_cmd;
 					prev_iq_cmd = iq_cmd;
 					iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
-					// Causal inertia alignment: backward-differenced acceleration is centered at n-1, matching prev_iq_cmd.
-					iq_mag_raw = prev_iq_cmd - iq_inertia;
+					// ZOH double-integrator alignment: backward second difference responds to 0.5*(u[n-1] + u[n-2]).
+					iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia;
 
 					if (HAL_GetTick() - tmc.calibStartTime > COGGING_WARMUP_MS) {
 						if (fabsf(error) > max_err_seen) max_err_seen = fabsf(error);
@@ -760,6 +762,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			uint32_t dec_cnt = 0;
 			float iq_cmd = 0.0f;
 			float prev_iq_cmd = 0.0f;
+			float prev2_iq_cmd = 0.0f;
 			float iq_mag_raw = 0.0f;
 
 			tmc.startCalibTimers(TIM_TMC_ARR);
@@ -783,10 +786,12 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 					float iq_inertia = sysid.J_phys * cur_accel_rad;
 					float iq_pid = sysid.ctrl.update(pos_err, signed_vel, cur_vel, enc.dt_decimated, sysid.max_test_torque);
 					float iq_ff = ((signed_vel > 0.0f) ? sysid.dynamic_friction : -sysid.dynamic_friction) + (sysid.B_phys * 2.0f * PI * signed_vel);
+					prev2_iq_cmd = prev_iq_cmd;
 					prev_iq_cmd = iq_cmd;
 					iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
-					iq_mag_raw = prev_iq_cmd - iq_inertia;
+					// ZOH double-integrator alignment: backward second difference responds to 0.5*(u[n-1] + u[n-2]).
+					iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia;
 					float angle_rad = actual_pos_f * (2.0f * PI);
 					float compensation = 0.0f;
 					for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
@@ -945,7 +950,7 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 		uint32_t iter_start_tick = HAL_GetTick();
 		uint32_t iter_timeout = (uint32_t)((segment_target * 60000.0f) / enc.calib_rpm) + 3500;
 		uint32_t dec_cnt = 0;
-		float iq_cmd = 0.0f, prev_iq_cmd = 0.0f, iq_mag_raw = 0.0f;
+		float iq_cmd = 0.0f, prev_iq_cmd = 0.0f, prev2_iq_cmd = 0.0f, iq_mag_raw = 0.0f;
 		float scale_prev_pos = actual_pos_f;
 		float scale_prev_vel = scale_target_vel;
 
@@ -969,10 +974,12 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 				float iq_inertia = sysid.J_phys * accel_rad;
 				float iq_pid = sysid.ctrl.update(error, scale_target_vel, raw_vel, enc.dt_decimated, sysid.max_test_torque);
 				float iq_ff = ((target_rpm > 0) ? sysid.dynamic_friction : -sysid.dynamic_friction) + (sysid.B_phys * 2.0f * PI * scale_target_vel);
+				prev2_iq_cmd = prev_iq_cmd;
 				prev_iq_cmd = iq_cmd;
 				iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
-				iq_mag_raw = prev_iq_cmd - iq_inertia;
+				// ZOH double-integrator alignment: backward second difference responds to 0.5*(u[n-1] + u[n-2]).
+				iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia;
 
 				float angle_rad = filt_pos_f * 2.0f * PI;
 				float compensation = 0.0f;
