@@ -792,6 +792,11 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 
 					// ZOH double-integrator alignment: backward second difference responds to 0.5*(u[n-1] + u[n-2]).
 					iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia;
+				}
+				dec_cnt++;
+
+				// Evaluate calibration feedforward at every base tick to match real-time update cadence (Action 5).
+				{
 					float angle_rad = actual_pos_f * (2.0f * PI);
 					float compensation = 0.0f;
 					for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
@@ -801,7 +806,6 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 					}
 					tmc.applySafeTorque(clip<float, float>(iq_cmd + compensation, -sysid.max_test_torque, sysid.max_test_torque));
 				}
-				dec_cnt++;
 
 				if ((HAL_GetTick() - t_start) > t_warmup) {
 					float pos_deg = actual_pos_f * 360.0f;
@@ -860,9 +864,10 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 					float dphi = tier_phase_main[1] - tier_phase_main[0];
 					while (dphi > PI) dphi -= 2.0f * PI;
 					while (dphi < -PI) dphi += 2.0f * PI;
-					float half_dphi = fabsf(0.5f * dphi);
+					// Signed half-difference (no fabsf): negative values indicate loop sensitivity conjugation, not physical lag.
+					float half_dphi = 0.5f * dphi;
 					float w_k_rad = 2.0f * PI * (float)tmc.cogging_harmonics[main_h].order * cur_tier_vel;
-					if (w_k_rad > 1.0f && half_dphi < 1.2f) {
+					if (w_k_rad > 1.0f && half_dphi > 0.0f && half_dphi < 1.2f) {
 						tau_lead_sum += (half_dphi / w_k_rad);
 						tau_lead_cnt++;
 					}
@@ -875,14 +880,11 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	}
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
-	if (reg_den > 1e-4f) {
-		for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
-			float base_a = tmc.cogging_harmonics[i].amplitude;
-			if (base_a > 0.0f) {
-				float delta_max = clip<float, float>(reg_num[i] / reg_den, -base_a * 0.3f, base_a * 0.5f);
-				tmc.cogging_harmonics[i].speed_delta = (int16_t)clip<float, float>(delta_max, -15000.0f, 15000.0f);
-			}
-		}
+	// Force speed_delta = 0 until inertia/self-consistent J calibration is validated (Action 5).
+	(void)reg_den;
+	(void)reg_num;
+	for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+		tmc.cogging_harmonics[i].speed_delta = 0;
 	}
 	if (tau_lead_cnt > 0) {
 		// Remove hardcoded 0.5ms 1kHz ZOH offset and cap lead time to prevent >90 deg over-phasing on high harmonics (e.g. H108).
@@ -980,7 +982,11 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 
 				// ZOH double-integrator alignment: backward second difference responds to 0.5*(u[n-1] + u[n-2]).
 				iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia;
+			}
+			dec_cnt++;
 
+			// Evaluate calibration feedforward at every base tick to match real-time update cadence (Action 5).
+			{
 				float angle_rad = filt_pos_f * 2.0f * PI;
 				float compensation = 0.0f;
 				for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
@@ -990,7 +996,6 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 				}
 				tmc.applySafeTorque(clip<float, float>(iq_cmd + (tmc.cogging_scale * compensation), -sysid.max_test_torque, sysid.max_test_torque));
 			}
-			dec_cnt++;
 
 			if (HAL_GetTick() - iter_start_tick > 450) {
 				float s, c;
