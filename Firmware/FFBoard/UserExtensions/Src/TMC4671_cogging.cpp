@@ -635,6 +635,8 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 		float integrated_distance = 0.0f;
 		float max_iq_cmd_used = 0.0f;
 		float max_err_seen = 0.0f;
+		uint32_t dec_total = 0;
+		uint32_t stale_enc_cnt = 0;
 		float* cur_cos_acc = (p == 1) ? buf.iq_fwd_cos : buf.iq_acc_cos;
 		float* cur_sin_acc = (p == 1) ? buf.iq_fwd_sin : buf.iq_acc_sin;
 
@@ -684,6 +686,8 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 					iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia;
 
 					if (HAL_GetTick() - tmc.calibStartTime > COGGING_WARMUP_MS) {
+						dec_total++;
+						if (delta_pos == 0.0f) stale_enc_cnt++;
 						if (fabsf(error) > max_err_seen) max_err_seen = fabsf(error);
 						if (fabsf(iq_cmd) > max_iq_cmd_used) max_iq_cmd_used = fabsf(iq_cmd);
 					}
@@ -726,8 +730,9 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 		tmc.applySafeTorque(0);
 		if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
-		broadcastLog(0, "Tier 0 %s done -> Dist:%.2f tr | MaxErr:%.2f deg | MaxIq:%.0f",
-			(p == 1) ? "FWD" : "BWD", integrated_distance, (max_err_seen * 360.0f), max_iq_cmd_used);
+		float stale_pct = (dec_total > 0) ? (100.0f * (float)stale_enc_cnt / (float)dec_total) : 0.0f;
+		broadcastLog(0, "Tier 0 %s done -> Dist:%.2f tr | MaxErr:%.2f deg | MaxIq:%.0f | StaleEnc:%.1f%%",
+			(p == 1) ? "FWD" : "BWD", integrated_distance, (max_err_seen * 360.0f), max_iq_cmd_used, stale_pct);
 	}
 	return true;
 }
@@ -754,17 +759,11 @@ bool TMC4671CoggingCalibrator::extractHarmonics(const CoggingDftBuffers& buf, in
 		float norm_f = 2.0f / (float)buf.fwd_samples;
 		float norm_b = 2.0f / (float)buf.bwd_samples;
 		for (int k = 1; k < COGGING_CALIB_DFT_HARMONICS; k++) {
-			float re_f = buf.iq_fwd_cos[k] * norm_f;
-			float im_f = buf.iq_fwd_sin[k] * norm_f;
-			float mag_f = sqrtf(re_f * re_f + im_f * im_f);
-			float re_b = buf.iq_acc_cos[k] * norm_b;
-			float im_b = buf.iq_acc_sin[k] * norm_b;
-			float mag_b = sqrtf(re_b * re_b + im_b * im_b);
-
-			candidates[k].mag = 0.5f * (mag_f + mag_b);
-			float u_re = ((mag_f > 1e-3f) ? (re_f / mag_f) : 0.0f) + ((mag_b > 1e-3f) ? (re_b / mag_b) : 0.0f);
-			float u_im = ((mag_f > 1e-3f) ? (im_f / mag_f) : 0.0f) + ((mag_b > 1e-3f) ? (im_b / mag_b) : 0.0f);
-			candidates[k].phase = atan2f(u_re, u_im);
+			// Action 10: complex FWD/BWD averaging cancels direction-dependent position friction
+			float re_avg = 0.5f * (buf.iq_fwd_cos[k] * norm_f + buf.iq_acc_cos[k] * norm_b);
+			float im_avg = 0.5f * (buf.iq_fwd_sin[k] * norm_f + buf.iq_acc_sin[k] * norm_b);
+			candidates[k].mag = sqrtf(re_avg * re_avg + im_avg * im_avg);
+			candidates[k].phase = atan2f(re_avg, im_avg);
 			candidates[k].k = k;
 		}
 	} else {
@@ -1280,7 +1279,9 @@ bool TMC4671CoggingCalibrator::returnToCenter(const CoggingEncoderProfile& enc, 
 	broadcastLog(0, "Return to center: Start pos = %.3f turns", actual_pos_f);
 
 	float target_pos_f = actual_pos_f;
-	float target_rpm = (actual_pos_f > 0.0f) ? -enc.calib_rpm : enc.calib_rpm;
+	// Action 10: return to center at 20-30 RPM to reduce calibration duration
+	float ret_rpm_mag = clip<float, float>(std::max<float>(enc.calib_rpm * 3.0f, 24.0f), 20.0f, 30.0f);
+	float target_rpm = (actual_pos_f > 0.0f) ? -ret_rpm_mag : ret_rpm_mag;
 	float ret_vel_turns = target_rpm / 60.0f;
 	float ret_dt_sec = (float)enc.base_period_us / 1000000.0f;
 	float ret_prev_pos = actual_pos_f;
@@ -1288,7 +1289,7 @@ bool TMC4671CoggingCalibrator::returnToCenter(const CoggingEncoderProfile& enc, 
 	sysid.ctrl.reset(ret_vel_turns);
 
 	float distance_turns = fabsf(actual_pos_f);
-	uint32_t dynamic_timeout_ms = (uint32_t)((distance_turns * 60000.0f) / enc.calib_rpm) + 5000;
+	uint32_t dynamic_timeout_ms = (uint32_t)((distance_turns * 60000.0f) / ret_rpm_mag) + 5000;
 	uint32_t return_start = HAL_GetTick();
 	uint32_t next_tick = micros();
 
