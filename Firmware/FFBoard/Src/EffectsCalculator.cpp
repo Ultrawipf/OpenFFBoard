@@ -380,37 +380,31 @@ int32_t EffectsCalculator::calculateEffectForceOnAxis(FFB_Effect *effect, int32_
 	 * 	-------   |
 	 * 			  |
 	 */
-	case FFB_EFFECT_FRICTION: // TODO sometimes unstable.
+	case FFB_EFFECT_FRICTION:
 	{
 		float speed = metrics->speed * INTERNAL_SCALER_FRICTION;
 
 		int16_t offset = effect->conditions[con_idx].cpOffset;
 		int16_t deadBand = effect->conditions[con_idx].deadBand;
-		int32_t force = 0;
-
-		float speedRampupCeil = speedRampupPct();
 
 		// Effect is only active outside deadband + offset
-		if (abs((int32_t)speed - offset) > deadBand){
+		float delta = speed - (float)offset;
+		if (std::fabs(delta) > (float)deadBand){
 
 			// remove offset/deadband from metric to compute force
-			speed -= (offset + (deadBand * (speed < offset ? -1 : 1)) );
+			float effSpeed = delta - (delta < 0.0f ? -(float)deadBand : (float)deadBand);
 
-			// Continuous tanh regularization around zero speed (replaces piecewise sine rampup to eliminate chatter)
-			float rampupScale = std::max(speedRampupCeil * 0.5f, 1.0f);
-			float smoothSign = tanhf(speed / rampupScale);
-			uint16_t coeff = speed < 0 ? effect->conditions[con_idx].negativeCoefficient : effect->conditions[con_idx].positiveCoefficient;
-			force = (int32_t)((float)coeff * smoothSign);
+			// Continuous tanh regularization matching mechanical friction (58.0 deg/s scale)
+			float smoothSign = tanhf(effSpeed / (58.0f * (float)INTERNAL_SCALER_FRICTION));
+			float coeff = (effSpeed < 0.0f) ? (float)effect->conditions[con_idx].negativeCoefficient : (float)effect->conditions[con_idx].positiveCoefficient;
+			float force = coeff * smoothSign;
 
 			//if there is a saturation, used it to clip result
-			if (effect->conditions[con_idx].negativeSaturation !=0 || effect->conditions[con_idx].positiveSaturation !=0) {
-				force = clip<int32_t, int32_t>(force, -effect->conditions[con_idx].negativeSaturation, effect->conditions[con_idx].positiveSaturation);
+			if (effect->conditions[con_idx].negativeSaturation != 0 || effect->conditions[con_idx].positiveSaturation != 0) {
+				force = clip<float, float>(force, -(float)effect->conditions[con_idx].negativeSaturation, (float)effect->conditions[con_idx].positiveSaturation);
 			}
 
-			float frictionOut = (((gain.friction + 1) * force) >> 8) * angle_ratio * scaler.friction;
-			if (effect->filter[axis] != nullptr && effect->filter[axis]->getFc() < 0.5f && effect->filter[axis]->getFc() > 0.0f) {
-				frictionOut = effect->filter[axis]->process(frictionOut);
-			}
+			float frictionOut = ((float)(gain.friction + 1) / 256.0f) * force * angle_ratio * scaler.friction;
 			result_torque -= frictionOut;
 		}
 
@@ -421,9 +415,6 @@ int32_t EffectsCalculator::calculateEffectForceOnAxis(FFB_Effect *effect, int32_
 
 		float speed = metrics->speed * INTERNAL_SCALER_DAMPER;
 		float damperOut = calcConditionEffectForce(effect, speed, gain.damper, con_idx, scaler.damper, angle_ratio);
-		if (effect->filter[axis] != nullptr && effect->filter[axis]->getFc() < 0.5f && effect->filter[axis]->getFc() > 0.0f) {
-			damperOut = effect->filter[axis]->process(damperOut);
-		}
 		result_torque -= damperOut;
 
 		break;
@@ -433,9 +424,6 @@ int32_t EffectsCalculator::calculateEffectForceOnAxis(FFB_Effect *effect, int32_
 	{
 		float accel = metrics->accel * INTERNAL_SCALER_INERTIA;
 		float inertiaOut = calcConditionEffectForce(effect, accel, gain.inertia, con_idx, scaler.inertia, angle_ratio);
-		if (effect->filter[axis] != nullptr && effect->filter[axis]->getFc() < 0.5f && effect->filter[axis]->getFc() > 0.0f) {
-			inertiaOut = effect->filter[axis]->process(inertiaOut);
-		}
 		result_torque -= inertiaOut;
 
 		break;
@@ -521,30 +509,6 @@ void EffectsCalculator::setFilters(FFB_Effect *effect){
 
 	switch (effect->type)
 	{
-	case FFB_EFFECT_DAMPER:
-		fnptr = [=, this](std::unique_ptr<Biquad> &filter){
-			if (filter != nullptr)
-				filter->setBiquad(BiquadType::lowpass, this->filter[filterProfileId].damper.freq/ (float)calcfrequency, this->filter[filterProfileId].damper.q * qfloatScaler , (float)0.0);
-			else
-				filter = std::make_unique<Biquad>(BiquadType::lowpass, this->filter[filterProfileId].damper.freq / (float)calcfrequency, this->filter[filterProfileId].damper.q * qfloatScaler, (float)0.0);
-		};
-		break;
-	case FFB_EFFECT_FRICTION:
-		fnptr = [=, this](std::unique_ptr<Biquad> &filter){
-			if (filter != nullptr)
-				filter->setBiquad(BiquadType::lowpass, this->filter[filterProfileId].friction.freq / (float)calcfrequency, this->filter[filterProfileId].friction.q * qfloatScaler, (float)0.0);
-			else
-				filter = std::make_unique<Biquad>(BiquadType::lowpass, this->filter[filterProfileId].friction.freq / (float)calcfrequency, this->filter[filterProfileId].friction.q * qfloatScaler, (float)0.0);
-		};
-		break;
-	case FFB_EFFECT_INERTIA:
-		fnptr = [=, this](std::unique_ptr<Biquad> &filter){
-			if (filter != nullptr)
-				filter->setBiquad(BiquadType::lowpass, this->filter[filterProfileId].inertia.freq / (float)calcfrequency, this->filter[filterProfileId].inertia.q * qfloatScaler, (float)0.0);
-			else
-				filter = std::make_unique<Biquad>(BiquadType::lowpass, this->filter[filterProfileId].inertia.freq / (float)calcfrequency, this->filter[filterProfileId].inertia.q * qfloatScaler, (float)0.0);
-		};
-		break;
 	case FFB_EFFECT_CONSTANT:
 		fnptr = [=, this](std::unique_ptr<Biquad> &filter){
 			if (filter != nullptr)
