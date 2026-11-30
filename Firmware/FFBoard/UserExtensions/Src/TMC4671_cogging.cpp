@@ -303,86 +303,17 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	broadcastLog(0, "Breakout torque detected: %.0f Iq counts", breakout_torque);
 	if (!safeDelay(300)) { *err = "Abort: Emergency stop engaged"; return false; }
 
-	// --- Step 2.2: Two-speed friction separation (15 vs 45 RPM over the exact same 90 deg sector) ---
-	broadcastLog(0, "Step 2.2: Separating Coulomb & Viscous friction (15 vs 45 RPM, same 90 deg sector)...");
-	float sector_start = tmc.getAbsolutePosition();
-	constexpr float sector_span = 0.25f; // 90 deg
-	float kp_sector = clip<float, float>(breakout_torque * 12.0f, 1500.0f, 30000.0f);
-	float mean_trq_speeds[2] = {0.0f, 0.0f};
-	constexpr float test_rpms[2] = {15.0f, 45.0f};
 	float dt_sec = (float)enc.base_period_us / 1000000.0f;
+	float kp_sector = clip<float, float>(breakout_torque * 12.0f, 1500.0f, 30000.0f);
 
-	for (int s_idx = 0; s_idx < 2 && !isEstopActive() && tmc.hasPower(); s_idx++) {
-		float w_turns = test_rpms[s_idx] / 60.0f;
-		float b_pos = tmc.getAbsolutePosition();
-		float b_sum_torque = 0.0f;
-		uint32_t b_samples = 0;
-		uint32_t b_start = HAL_GetTick();
-		uint32_t b_timeout = (s_idx == 0) ? 3500 : 2000;
-		uint32_t next_tick = micros();
-		bool entered_sector = false;
+	// Provisional friction prior to cascade tuning
+	sysid.dynamic_friction = clip<float, float>(breakout_torque * 0.7f, 20.0f, sysid.max_test_torque * 0.7f);
+	sysid.B_phys = 0.0f;
 
-		tmc.startCalibTimers(TIM_TMC_ARR);
-		while ((HAL_GetTick() - b_start) < b_timeout && !isEstopActive() && tmc.hasPower()) {
-			next_tick += enc.base_period_us;
-			b_pos += w_turns * dt_sec;
-			float cur_pos = tmc.getAbsolutePosition();
-			float cmd = clip<float, float>((b_pos - cur_pos) * kp_sector + breakout_torque * 0.6f, -sysid.max_test_torque, sysid.max_test_torque);
-			tmc.applySafeTorque(cmd);
-
-			float rel_pos = cur_pos - sector_start;
-			if (rel_pos >= 0.05f && rel_pos <= (0.05f + sector_span)) {
-				entered_sector = true;
-				b_sum_torque += cmd;
-				b_samples++;
-			} else if (entered_sector && rel_pos > (0.05f + sector_span)) {
-				break;
-			}
-			refreshWatchdog();
-			waitNextTick(next_tick);
-		}
-		tmc.stopCalibTimers();
-		tmc.applySafeTorque(0);
-		if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
-
-		mean_trq_speeds[s_idx] = (b_samples > 0) ? (b_sum_torque / (float)b_samples) : breakout_torque;
-
-		// Return to sector_start before second speed measurement so both cover identical angles
-		if (s_idx == 0 && !isEstopActive() && tmc.hasPower()) {
-			if (!safeDelay(150)) { *err = "Abort: Emergency stop engaged"; return false; }
-			uint32_t ret_start = HAL_GetTick();
-			float ret_pos = tmc.getAbsolutePosition();
-			next_tick = micros();
-			tmc.startCalibTimers(TIM_TMC_ARR);
-			while (fabsf(tmc.getAbsolutePosition() - sector_start) > 0.005f && (HAL_GetTick() - ret_start) < 2500 && !isEstopActive() && tmc.hasPower()) {
-				next_tick += enc.base_period_us;
-				ret_pos += (ret_pos > sector_start) ? (-0.35f * dt_sec) : (0.35f * dt_sec);
-				float cmd = clip<float, float>((ret_pos - tmc.getAbsolutePosition()) * kp_sector, -sysid.max_test_torque * 0.6f, sysid.max_test_torque * 0.6f);
-				tmc.applySafeTorque(cmd);
-				refreshWatchdog();
-				waitNextTick(next_tick);
-			}
-			tmc.stopCalibTimers();
-			tmc.applySafeTorque(0);
-			if (!safeDelay(200)) { *err = "Abort: Emergency stop engaged"; return false; }
-		}
-	}
-	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
-
-	float w1_rad = (test_rpms[0] / 60.0f) * 2.0f * PI;
-	float w2_rad = (test_rpms[1] / 60.0f) * 2.0f * PI;
-	sysid.B_phys = clip<float, float>((mean_trq_speeds[1] - mean_trq_speeds[0]) / (w2_rad - w1_rad), 0.0f, 1000.0f);
-	sysid.dynamic_friction = clip<float, float>(mean_trq_speeds[0] - (sysid.B_phys * w1_rad), 20.0f, sysid.max_test_torque * 0.7f);
-	float B_scaled = sysid.B_phys * 100.0f;
-
-	broadcastLog(0, "Friction ID -> T@15:%.0f T@45:%.0f => Tc:%.0f B_phys:%.2f",
-		mean_trq_speeds[0], mean_trq_speeds[1], sysid.dynamic_friction, sysid.B_phys);
-	if (!safeDelay(300)) { *err = "Abort: Emergency stop engaged"; return false; }
-
-	// --- Step 2.3: Differential Inertia J in the angle domain (rolling start, Action 1) ---
+	// --- Step 2.2: Provisional Differential Inertia J in the angle domain (rolling start, Action 1) ---
 	// Two torques T1 < T2 per direction starting from the same rolling speed & angle over the same angular window d_theta.
 	// Energy balance: J = 2*(T2 - T1)*d_theta / (w2_exit^2 - w1_exit^2), cancelling Tc and cogging work.
-	broadcastLog(0, "Step 2.3: Measuring Inertia J (differential angle-domain pulse)...");
+	broadcastLog(0, "Step 2.2: Measuring provisional Inertia J (differential angle-domain pulse)...");
 	float t1_min = std::min<float>(breakout_torque * 1.6f, sysid.max_test_torque * 0.45f);
 	float t1_torque = clip<float, float>(sysid.dynamic_friction + 400.0f, t1_min, sysid.max_test_torque * 0.45f);
 	float t2_torque = clip<float, float>(std::max<float>(breakout_torque * 3.5f, t1_torque * 1.8f), t1_torque + 300.0f, sysid.max_test_torque * 0.78f);
@@ -397,14 +328,13 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 
 	float j_sum = 0.0f;
 	int j_valid_cnt = 0;
-	float max_viscous_ratio = 0.0f;
 	float base_angle = tmc.getAbsolutePosition();
+	float saved_w_exit_rad[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
+	float saved_vis_work[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
+	bool saved_pulse_ok[2][2] = {{false, false}, {false, false}};
 
 	for (int dir = 0; dir < 2 && !isEstopActive() && tmc.hasPower(); dir++) {
 		float sign = (dir == 0) ? 1.0f : -1.0f;
-		float w_exit_rad[2] = {0.0f, 0.0f};
-		float vis_work_diff[2] = {0.0f, 0.0f}; // integral of w d_theta = sum(w * |dpos|)
-		bool pulse_ok[2] = {false, false};
 		const float pulse_torques[2] = {t1_torque, t2_torque};
 
 		for (int p_idx = 0; p_idx < 2 && !isEstopActive() && tmc.hasPower(); p_idx++) {
@@ -478,26 +408,19 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 			if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
 			if (reached && fabsf(vel_filt_rad) > 0.5f) {
-				w_exit_rad[p_idx] = fabsf(vel_filt_rad);
-				vis_work_diff[p_idx] = int_w_dtheta;
-				pulse_ok[p_idx] = true;
+				saved_w_exit_rad[dir][p_idx] = fabsf(vel_filt_rad);
+				saved_vis_work[dir][p_idx] = int_w_dtheta;
+				saved_pulse_ok[dir][p_idx] = true;
 			}
 			if (!safeDelay(250)) { *err = "Abort: Emergency stop engaged"; return false; }
 		}
 
-		if (pulse_ok[0] && pulse_ok[1]) {
-			float dw2 = (w_exit_rad[1] * w_exit_rad[1]) - (w_exit_rad[0] * w_exit_rad[0]);
+		if (saved_pulse_ok[dir][0] && saved_pulse_ok[dir][1]) {
+			float dw2 = (saved_w_exit_rad[dir][1] * saved_w_exit_rad[dir][1]) - (saved_w_exit_rad[dir][0] * saved_w_exit_rad[dir][0]);
 			float dT = t2_torque - t1_torque;
 			if (dw2 > 1.0f && dT > 50.0f) {
-				// Correct differential work for viscous difference B * (int w2 dtheta - int w1 dtheta)
-				float net_work = dT * d_theta_rad - sysid.B_phys * (vis_work_diff[1] - vis_work_diff[0]);
-				if (net_work > 0.2f * dT * d_theta_rad) {
-					j_sum += (2.0f * net_work) / dw2;
-					j_valid_cnt++;
-				}
-				float net_t2 = std::max<float>(100.0f, t2_torque - sysid.dynamic_friction);
-				float vis_ratio = (sysid.B_phys * w_exit_rad[1]) / net_t2;
-				if (vis_ratio > max_viscous_ratio) max_viscous_ratio = vis_ratio;
+				j_sum += (2.0f * dT * d_theta_rad) / dw2;
+				j_valid_cnt++;
 			}
 		}
 	}
@@ -505,27 +428,132 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	if (j_valid_cnt == 0) { *err = "Abort: Motor did not move during inertia measurement"; return false; }
 
 	sysid.J_phys = j_sum / (float)j_valid_cnt;
+
+	// Helper lambda to tune cascade gains from current (J_phys, B_phys)
+	auto tuneCascade = [&](float& out_f_bw) {
+		float J_scaled_local = sysid.J_phys * 100.0f;
+		float J_turns = 2.0f * PI * sysid.J_phys;
+		float B_turns = 2.0f * PI * sysid.B_phys;
+		out_f_bw = clip<float>(16.5f - (0.0047f * J_scaled_local), 6.0f, 15.0f);
+		float wn = 2.0f * PI * out_f_bw;
+
+		float kv_discrete_limit = (enc.dt_decimated > 0.00005f) ? (0.35f * J_turns / enc.dt_decimated) : 50000.0f;
+		float kp_max = (enc.dt_decimated > 0.00005f) ? std::min<float>(1500000.0f, 0.25f * J_turns / (enc.dt_decimated * enc.dt_decimated)) : 1500000.0f;
+		float ki_max = std::min<float>(500000.0f, kp_max * 2.5f);
+		sysid.ctrl.Kp = clip<float, float>(1.6f * wn * wn * J_turns * enc.resolution_penalty, 250.0f, std::max<float>(250.0f, kp_max));
+		sysid.ctrl.Kv = clip<float, float>((2.2f * wn * J_turns - B_turns) * enc.resolution_penalty, 0.0f, kv_discrete_limit);
+		sysid.ctrl.Ki = clip<float, float>(0.15f * wn * wn * wn * J_turns * enc.resolution_penalty * enc.resolution_penalty, 10.0f, std::max<float>(10.0f, ki_max));
+		sysid.ctrl.int_limit = sysid.max_test_torque * 0.6f;
+
+		float fc_vel = 3.0f * out_f_bw;
+		sysid.ctrl.vel_alpha = clip<float, float>((2.0f * PI * fc_vel * enc.dt_decimated) / (1.0f + 2.0f * PI * fc_vel * enc.dt_decimated), 0.05f, 0.8f);
+	};
+
+	float f_bw = 10.0f;
+	tuneCascade(f_bw);
+
+	// --- Step 2.3: Steady-state friction separation with tuned cascade (>= 1 s settling, Action 2) ---
+	broadcastLog(0, "Step 2.3: Steady-state friction ID (15 vs 45 RPM, tuned cascade, >=1s settling)...");
+	float mean_trq_speeds[2] = {0.0f, 0.0f};
+	constexpr float test_rpms[2] = {15.0f, 45.0f};
+	// Measure over an integer number of pole-pair periods (~0.25 rev) after >= 1.0 s settling
+	int fric_periods = std::max<int>(1, (int)roundf(0.25f / cog_period));
+	float fric_span_turns = clip<float, float>((float)fric_periods * cog_period, 0.15f, 0.50f);
+
+	for (int s_idx = 0; s_idx < 2 && !isEstopActive() && tmc.hasPower(); s_idx++) {
+		float w_turns = test_rpms[s_idx] / 60.0f;
+		float target_p = tmc.getAbsolutePosition();
+		float prev_p = target_p;
+		float b_sum_torque = 0.0f;
+		uint32_t b_samples = 0;
+		uint32_t b_start = HAL_GetTick();
+		uint32_t settle_ms = 1000;
+		uint32_t b_timeout = settle_ms + (uint32_t)((fric_span_turns * 60000.0f) / test_rpms[s_idx]) + 2500;
+		uint32_t next_tick = micros();
+		uint32_t dec_cnt = 0;
+		float iq_cmd = 0.0f;
+		bool measuring = false;
+		float meas_start_pos = 0.0f;
+
+		sysid.ctrl.reset(w_turns);
+		tmc.startCalibTimers(TIM_TMC_ARR);
+		while ((HAL_GetTick() - b_start) < b_timeout && !isEstopActive() && tmc.hasPower()) {
+			next_tick += enc.base_period_us;
+			target_p += w_turns * dt_sec;
+			float cur_p = tmc.getAbsolutePosition();
+
+			if (dec_cnt % enc.decimation_ratio == 0) {
+				float err_p = target_p - cur_p;
+				float raw_vel = (cur_p - prev_p) / enc.dt_decimated;
+				prev_p = cur_p;
+				float iq_pid = sysid.ctrl.update(err_p, w_turns, raw_vel, enc.dt_decimated, sysid.max_test_torque);
+				iq_cmd = clip<float, float>(iq_pid + sysid.dynamic_friction, -sysid.max_test_torque, sysid.max_test_torque);
+				tmc.applySafeTorque(iq_cmd);
+			}
+			dec_cnt++;
+
+			if ((HAL_GetTick() - b_start) >= settle_ms) {
+				if (!measuring) {
+					measuring = true;
+					meas_start_pos = cur_p;
+				}
+				b_sum_torque += iq_cmd;
+				b_samples++;
+				if ((cur_p - meas_start_pos) >= fric_span_turns) {
+					break;
+				}
+			}
+			refreshWatchdog();
+			waitNextTick(next_tick);
+		}
+		tmc.stopCalibTimers();
+		tmc.applySafeTorque(0);
+		if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+
+		mean_trq_speeds[s_idx] = (b_samples > 0) ? (b_sum_torque / (float)b_samples) : breakout_torque;
+		if (!safeDelay(250)) { *err = "Abort: Emergency stop engaged"; return false; }
+	}
+	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+
+	float w1_rad = (test_rpms[0] / 60.0f) * 2.0f * PI;
+	float w2_rad = (test_rpms[1] / 60.0f) * 2.0f * PI;
+	sysid.B_phys = clip<float, float>((mean_trq_speeds[1] - mean_trq_speeds[0]) / (w2_rad - w1_rad), 0.0f, 1000.0f);
+	sysid.dynamic_friction = clip<float, float>(mean_trq_speeds[0] - (sysid.B_phys * w1_rad), 20.0f, sysid.max_test_torque * 0.7f);
+	float B_scaled = sysid.B_phys * 100.0f;
+
+	broadcastLog(0, "Friction ID -> T@15:%.0f T@45:%.0f => Tc:%.0f B_phys:%.2f",
+		mean_trq_speeds[0], mean_trq_speeds[1], sysid.dynamic_friction, sysid.B_phys);
+
+	// Refine J_phys using the newly identified steady-state B_phys on the saved differential pulse work
+	float j_ref_sum = 0.0f;
+	int j_ref_cnt = 0;
+	float max_viscous_ratio = 0.0f;
+	for (int dir = 0; dir < 2; dir++) {
+		if (saved_pulse_ok[dir][0] && saved_pulse_ok[dir][1]) {
+			float dw2 = (saved_w_exit_rad[dir][1] * saved_w_exit_rad[dir][1]) - (saved_w_exit_rad[dir][0] * saved_w_exit_rad[dir][0]);
+			float dT = t2_torque - t1_torque;
+			if (dw2 > 1.0f && dT > 50.0f) {
+				float net_work = dT * d_theta_rad - sysid.B_phys * (saved_vis_work[dir][1] - saved_vis_work[dir][0]);
+				if (net_work > 0.2f * dT * d_theta_rad) {
+					j_ref_sum += (2.0f * net_work) / dw2;
+					j_ref_cnt++;
+				}
+				float net_t2 = std::max<float>(100.0f, t2_torque - sysid.dynamic_friction);
+				float vis_ratio = (sysid.B_phys * saved_w_exit_rad[dir][1]) / net_t2;
+				if (vis_ratio > max_viscous_ratio) max_viscous_ratio = vis_ratio;
+			}
+		}
+	}
+	if (j_ref_cnt > 0) {
+		sysid.J_phys = j_ref_sum / (float)j_ref_cnt;
+	}
 	if (max_viscous_ratio > 0.10f) {
 		broadcastLog(0, "Warning: Viscous torque during J pulse reached %.0f%% of net torque", max_viscous_ratio * 100.0f);
 	}
 	float J_scaled = sysid.J_phys * 100.0f;
 
-	// --- Step 2.4: Cascade Pole Placement (Kp, Kv, Ki) ---
-	float J_turns = 2.0f * PI * sysid.J_phys;
-	float B_turns = 2.0f * PI * sysid.B_phys;
-	float f_bw = clip<float>(16.5f - (0.0047f * J_scaled), 6.0f, 15.0f);
-	float wn = 2.0f * PI * f_bw;
-
-	float kv_discrete_limit = (enc.dt_decimated > 0.00005f) ? (0.35f * J_turns / enc.dt_decimated) : 50000.0f;
-	float kp_max = (enc.dt_decimated > 0.00005f) ? std::min<float>(1500000.0f, 0.25f * J_turns / (enc.dt_decimated * enc.dt_decimated)) : 1500000.0f;
-	float ki_max = std::min<float>(500000.0f, kp_max * 2.5f);
-	sysid.ctrl.Kp = clip<float, float>(1.6f * wn * wn * J_turns * enc.resolution_penalty, 250.0f, std::max<float>(250.0f, kp_max));
-	sysid.ctrl.Kv = clip<float, float>((2.2f * wn * J_turns - B_turns) * enc.resolution_penalty, 0.0f, kv_discrete_limit);
-	sysid.ctrl.Ki = clip<float, float>(0.15f * wn * wn * wn * J_turns * enc.resolution_penalty * enc.resolution_penalty, 10.0f, std::max<float>(10.0f, ki_max));
-	sysid.ctrl.int_limit = sysid.max_test_torque * 0.6f;
-
-	float fc_vel = 3.0f * f_bw;
-	sysid.ctrl.vel_alpha = clip<float, float>((2.0f * PI * fc_vel * enc.dt_decimated) / (1.0f + 2.0f * PI * fc_vel * enc.dt_decimated), 0.05f, 0.8f);
+	// --- Step 2.4: Final Cascade Pole Placement (Kp, Kv, Ki) with refined J_phys & B_phys ---
+	tuneCascade(f_bw);
 
 	broadcastLog(0, "SysID -> J:%.1f B:%.1f f_bw:%.1fHz | Cascade Kp:%.0f Kv:%.1f Ki:%.0f",
 		J_scaled, B_scaled, f_bw, sysid.ctrl.Kp, sysid.ctrl.Kv, sysid.ctrl.Ki);
