@@ -380,40 +380,32 @@ int32_t EffectsCalculator::calculateEffectForceOnAxis(FFB_Effect *effect, int32_
 	 * 	-------   |
 	 * 			  |
 	 */
-	case FFB_EFFECT_FRICTION: // TODO sometimes unstable.
+	case FFB_EFFECT_FRICTION:
 	{
 		float speed = metrics->speed * INTERNAL_SCALER_FRICTION;
 
 		int16_t offset = effect->conditions[con_idx].cpOffset;
 		int16_t deadBand = effect->conditions[con_idx].deadBand;
-		int32_t force = 0;
-
-		float speedRampupCeil = speedRampupPct();
 
 		// Effect is only active outside deadband + offset
-		if (abs((int32_t)speed - offset) > deadBand){
+		float delta = speed - (float)offset;
+		if (std::fabs(delta) > (float)deadBand){
 
 			// remove offset/deadband from metric to compute force
-			speed -= (offset + (deadBand * (speed < offset ? -1 : 1)) );
+			float effSpeed = delta - (delta < 0.0f ? -(float)deadBand : (float)deadBand);
 
-			// check if speed is in the 0..x% to rampup, if is this range, apply a sinusoidale function to smooth the torque (slow near 0, slow around the X% rampup
-			float rampupFactor = 1.0;
-			if (fabs (speed) < speedRampupCeil) {								// if speed in the range to rampup we apply a sinus curbe to ramup
-
-				float phaseRad = MATH_PI * ((fabsf (speed) / speedRampupCeil) - 0.5f);// we start to compute the normalized angle (speed / normalizedSpeed@5%) and translate it of -1/2PI to translate sin on 1/2 periode
-				rampupFactor = ( 1.0f + MATH_SIN(phaseRad ) ) / 2.0f;			// sin value is -1..1 range, we translate it to 0..2 and we scale it by 2
-			}
-
-			int8_t sign = speed >= 0 ? 1 : -1;
-			uint16_t coeff = speed < 0 ? effect->conditions[con_idx].negativeCoefficient : effect->conditions[con_idx].positiveCoefficient;
-			force = coeff * rampupFactor * sign;
+			// Continuous tanh regularization matching mechanical friction (58.0 deg/s scale)
+			float smoothSign = tanhf(effSpeed / (58.0f * (float)INTERNAL_SCALER_FRICTION));
+			float coeff = (effSpeed < 0.0f) ? (float)effect->conditions[con_idx].negativeCoefficient : (float)effect->conditions[con_idx].positiveCoefficient;
+			float force = coeff * smoothSign;
 
 			//if there is a saturation, used it to clip result
-			if (effect->conditions[con_idx].negativeSaturation !=0 || effect->conditions[con_idx].positiveSaturation !=0) {
-				force = clip<int32_t, int32_t>(force, -effect->conditions[con_idx].negativeSaturation, effect->conditions[con_idx].positiveSaturation);
+			if (effect->conditions[con_idx].negativeSaturation != 0 || effect->conditions[con_idx].positiveSaturation != 0) {
+				force = clip<float, float>(force, -(float)effect->conditions[con_idx].negativeSaturation, (float)effect->conditions[con_idx].positiveSaturation);
 			}
 
-			result_torque -= effect->filter[axis]->process( (((gain.friction + 1) * force) >> 8) * angle_ratio * scaler.friction);
+			float frictionOut = ((float)(gain.friction + 1) / 256.0f) * force * angle_ratio * scaler.friction;
+			result_torque -= frictionOut;
 		}
 
 		break;
@@ -422,7 +414,8 @@ int32_t EffectsCalculator::calculateEffectForceOnAxis(FFB_Effect *effect, int32_
 	{
 
 		float speed = metrics->speed * INTERNAL_SCALER_DAMPER;
-		result_torque -= effect->filter[axis]->process(calcConditionEffectForce(effect, speed, gain.damper, con_idx, scaler.damper, angle_ratio));
+		float damperOut = calcConditionEffectForce(effect, speed, gain.damper, con_idx, scaler.damper, angle_ratio);
+		result_torque -= damperOut;
 
 		break;
 	}
@@ -430,7 +423,8 @@ int32_t EffectsCalculator::calculateEffectForceOnAxis(FFB_Effect *effect, int32_
 	case FFB_EFFECT_INERTIA:
 	{
 		float accel = metrics->accel * INTERNAL_SCALER_INERTIA;
-		result_torque -= effect->filter[axis]->process(calcConditionEffectForce(effect, accel, gain.inertia, con_idx, scaler.inertia, angle_ratio)); // Bump *60 the inertia feedback
+		float inertiaOut = calcConditionEffectForce(effect, accel, gain.inertia, con_idx, scaler.inertia, angle_ratio);
+		result_torque -= inertiaOut;
 
 		break;
 	}
@@ -515,30 +509,6 @@ void EffectsCalculator::setFilters(FFB_Effect *effect){
 
 	switch (effect->type)
 	{
-	case FFB_EFFECT_DAMPER:
-		fnptr = [=, this](std::unique_ptr<Biquad> &filter){
-			if (filter != nullptr)
-				filter->setBiquad(BiquadType::lowpass, this->filter[filterProfileId].damper.freq/ (float)calcfrequency, this->filter[filterProfileId].damper.q * qfloatScaler , (float)0.0);
-			else
-				filter = std::make_unique<Biquad>(BiquadType::lowpass, this->filter[filterProfileId].damper.freq / (float)calcfrequency, this->filter[filterProfileId].damper.q * qfloatScaler, (float)0.0);
-		};
-		break;
-	case FFB_EFFECT_FRICTION:
-		fnptr = [=, this](std::unique_ptr<Biquad> &filter){
-			if (filter != nullptr)
-				filter->setBiquad(BiquadType::lowpass, this->filter[filterProfileId].friction.freq / (float)calcfrequency, this->filter[filterProfileId].friction.q * qfloatScaler, (float)0.0);
-			else
-				filter = std::make_unique<Biquad>(BiquadType::lowpass, this->filter[filterProfileId].friction.freq / (float)calcfrequency, this->filter[filterProfileId].friction.q * qfloatScaler, (float)0.0);
-		};
-		break;
-	case FFB_EFFECT_INERTIA:
-		fnptr = [=, this](std::unique_ptr<Biquad> &filter){
-			if (filter != nullptr)
-				filter->setBiquad(BiquadType::lowpass, this->filter[filterProfileId].inertia.freq / (float)calcfrequency, this->filter[filterProfileId].inertia.q * qfloatScaler, (float)0.0);
-			else
-				filter = std::make_unique<Biquad>(BiquadType::lowpass, this->filter[filterProfileId].inertia.freq / (float)calcfrequency, this->filter[filterProfileId].inertia.q * qfloatScaler, (float)0.0);
-		};
-		break;
 	case FFB_EFFECT_CONSTANT:
 		fnptr = [=, this](std::unique_ptr<Biquad> &filter){
 			if (filter != nullptr)

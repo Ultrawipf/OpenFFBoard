@@ -21,6 +21,8 @@
 #include "ExtiHandler.h"
 #include "SPI.h"
 #include "TimerHandler.h"
+#include "ExternalEncoderAdapter.h"
+#include <atomic>
 #include <span>
 #include "semaphore.hpp"
 #include <GPIOPin.h>
@@ -34,8 +36,8 @@
 
 extern SPI_HandleTypeDef HSPIDRV;
 
-#ifdef TIM_TMC
-extern TIM_HandleTypeDef TIM_TMC;
+#ifdef TIM_ENC
+extern TIM_HandleTypeDef TIM_ENC;
 #endif
 
 #ifndef TMC4671_DEFAULT_CURRENT_SCALER
@@ -53,8 +55,8 @@ extern TIM_HandleTypeDef TIM_TMC;
 #ifndef TMC4671_ITUNE_CUTOFF
 #define TMC4671_ITUNE_CUTOFF 0.04
 #endif
-#ifndef TIM_TMC_ARR
-#define TIM_TMC_ARR 250
+#ifndef TIM_ENC_ARR
+#define TIM_ENC_ARR 100
 #endif
 
 
@@ -475,17 +477,13 @@ public:
 
 	void setBBM(uint8_t bbml,uint8_t bbmh);
 
-
-#ifdef TIM_TMC
-	void timerElapsed(TIM_HandleTypeDef* htim);
-#endif
-
 	void setPositionExt(int32_t pos); // External position register (For external encoders. Choose external phiE).
 
 	void stopMotor();
 	void startMotor();
 
 	void setPowerLimit(uint16_t power) override;
+	void setExternalPhiE(float phiE) override;
 
 	void emergencyStop(bool reset);
 	bool emergency = false;
@@ -611,7 +609,7 @@ public:
 
 	void beginSpiTransfer(SPIPort* port);
 	void endSpiTransfer(SPIPort* port);
-	//void spiTxCompleted(SPIPort* port);
+
 
 	CommandStatus command(const ParsedCommand& cmd,std::vector<CommandReply>& replies);
 	void registerCommands();
@@ -619,16 +617,6 @@ public:
 	virtual std::string getHelpstring(){return "TMC4671 interface";}
 
 protected:
-	class TMC_ExternalEncoderUpdateThread : public cpp_freertos::Thread{
-	public:
-		TMC_ExternalEncoderUpdateThread(TMC4671* tmc);
-		//~TMC_ExternalEncoderUpdateThread();
-		void Run();
-		void updateFromIsr();
-
-	private:
-		TMC4671* tmc;
-	};
 
 	static std::span<const TMC4671HardwareTypeConf> tmc4671_hw_configs; // Can override in external target file
 
@@ -691,9 +679,7 @@ private:
 	void calibFailCb();
 
 
-// state machine
-//	void ABN_init();
-//	void AENC_init();
+
 
 	void encoderInit();
 	void errorCallback(const Error &error, bool cleared);
@@ -711,13 +697,18 @@ private:
 	const float fluxFilterFreq = 350.0;
 
 	// External encoder timer fires interrupts to trigger a new commutation position update
-#ifdef TIM_TMC
-
-	TIM_HandleTypeDef* externalEncoderTimer = &TIM_TMC;
-	std::unique_ptr<TMC_ExternalEncoderUpdateThread> extEncUpdater = nullptr;
+#ifdef TIM_ENC
+	TIM_HandleTypeDef* externalEncoderTimer = &TIM_ENC;
+	std::unique_ptr<ExternalEncoderAdapter> extEncAdapter = nullptr;
+	uint32_t lastExtPhiEUpdateUs = 0; // Rate-limit external phiE SPI writes to 4 kHz (250 us)
 #else
 	TIM_HandleTypeDef* externalEncoderTimer = nullptr;
 #endif
+	// Lock-free mailbox for external phiE updates (published from encoder ISR/task, flushed by SPI bus owner)
+	std::atomic<uint16_t> pendingExtPhiE{0};
+	std::atomic<bool> hasPendingExtPhiE{false};
+	void flushPendingExtPhiE();
+	void writeRegAsyncLocked(uint8_t reg, uint32_t dat);
 	void setUpExtEncTimer();
 };
 
