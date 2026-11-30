@@ -846,7 +846,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	float tier3_rpm_cap = std::min<float>(60.0f, 24000.0f / (float)std::max<uint16_t>(1, max_order));
 	tier3_rpm_cap = std::max<float>(36.0f, tier3_rpm_cap);
 	const float tier_rpms[3] = {12.0f, 30.0f, tier3_rpm_cap};
-	const float tier_revs[3] = {1.0f, 2.0f, 2.0f};
+	// Action 7: standardize all tier windows on exactly 1.0 rev FWD + 1.0 rev BWD of measured angle
+	const float tier_revs[3] = {1.0f, 1.0f, 1.0f};
 	broadcastLog(0, "STEP 4.2/4: Multi-Speed Ripple Profiling (Tiers: %.0f, %.0f, %.0f RPM)...",
 		tier_rpms[0], tier_rpms[1], tier_rpms[2]);
 
@@ -871,6 +872,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			float prev_pos_f = target_pos_f;
 			float prev_vel = signed_vel;
 			float integrated_dist = 0.0f;
+			float prev_meas_pos_f = target_pos_f;
+			bool meas_started = false;
 			uint32_t t_samples = 0;
 			float acc_c[COGGING_HARMONICS_COUNT] = {0.0f};
 			float acc_s[COGGING_HARMONICS_COUNT] = {0.0f};
@@ -929,6 +932,13 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 				}
 
 				if ((HAL_GetTick() - t_start) > t_warmup) {
+					if (!meas_started) {
+						meas_started = true;
+						prev_meas_pos_f = actual_pos_f;
+					} else {
+						integrated_dist += fabsf(tmc.getWrappedError(actual_pos_f, prev_meas_pos_f));
+						prev_meas_pos_f = actual_pos_f;
+					}
 					float pos_deg = actual_pos_f * 360.0f;
 					for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 						if (tmc.cogging_harmonics[i].amplitude > 0.0f) {
@@ -939,7 +949,6 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 						}
 					}
 					t_samples++;
-					integrated_dist += fabsf(step);
 				}
 				refreshWatchdog();
 				waitNextTick(next_tick);
@@ -1065,7 +1074,7 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 		float target_pos_move = actual_pos_f;
 		float segment_dist = 0.0f;
 		float periods = ceilf(0.3f * (float)tmc.cogging_harmonics[main_h].order);
-		float segment_target = periods / (float)tmc.cogging_harmonics[main_h].order;
+		float segment_target = 1.0f; // Action 7: full 1.0 rev of measured angle (integer-periodic for all orders)
 
 		float acc_re = 0.0f, acc_im = 0.0f;
 		uint32_t samples = 0;
@@ -1076,6 +1085,8 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 		float iq_cmd = 0.0f, prev_iq_cmd = 0.0f, prev2_iq_cmd = 0.0f, iq_mag_raw = 0.0f;
 		float scale_prev_pos = actual_pos_f;
 		float scale_prev_vel = scale_target_vel;
+		float scale_meas_start_pos = actual_pos_f;
+		bool scale_meas_started = false;
 
 		sysid.ctrl.reset(scale_target_vel);
 		tmc.startCalibTimers(TIM_TMC_ARR);
@@ -1119,12 +1130,16 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 			}
 
 			if (HAL_GetTick() - iter_start_tick > 450) {
+				if (!scale_meas_started) {
+					scale_meas_started = true;
+					scale_meas_start_pos = actual_pos_f;
+				}
+				segment_dist = fabsf(actual_pos_f - scale_meas_start_pos);
 				float s, c;
 				arm_sin_cos_f32(filt_pos_f * 360.0f * tmc.cogging_harmonics[main_h].order, &s, &c);
 				acc_re += iq_mag_raw * c;
 				acc_im += iq_mag_raw * s;
 				samples++;
-				segment_dist += fabsf(step);
 			}
 			refreshWatchdog();
 			waitNextTick(next_tick);
