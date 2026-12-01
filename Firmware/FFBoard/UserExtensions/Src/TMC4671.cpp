@@ -106,21 +106,21 @@ void TMC4671::setAddress(uint8_t address){
 	if (address == 1){
 		this->flashAddrs = TMC4671FlashAddrs({ADR_TMC1_MOTCONF, ADR_TMC1_CPR, ADR_TMC1_ENCA, ADR_TMC1_OFFSETFLUX, ADR_TMC1_TORQUE_P, ADR_TMC1_TORQUE_I, ADR_TMC1_FLUX_P, ADR_TMC1_FLUX_I,ADR_TMC1_ADC_I0_OFS,ADR_TMC1_ADC_I1_OFS,ADR_TMC1_ENC_OFFSET,ADR_TMC1_PHIE_OFS,ADR_TMC1_TRQ_FILT
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
-			,ADR_TMC1_COGGING_CAL
+			,ADR_TMC1_COGGING_CAL, ADR_TMC1_COGGING_SCALE, ADR_TMC1_COGGING_LEAD
 #endif
 			});
 	}else if (address == 2)
 	{
 		this->flashAddrs = TMC4671FlashAddrs({ADR_TMC2_MOTCONF, ADR_TMC2_CPR, ADR_TMC2_ENCA, ADR_TMC2_OFFSETFLUX, ADR_TMC2_TORQUE_P, ADR_TMC2_TORQUE_I, ADR_TMC2_FLUX_P, ADR_TMC2_FLUX_I,ADR_TMC2_ADC_I0_OFS,ADR_TMC2_ADC_I1_OFS,ADR_TMC2_ENC_OFFSET,ADR_TMC2_PHIE_OFS,ADR_TMC2_TRQ_FILT
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
-	,ADR_TMC2_COGGING_CAL
+	,ADR_TMC2_COGGING_CAL, ADR_TMC2_COGGING_SCALE, ADR_TMC2_COGGING_LEAD
 #endif
 		});
 	}else if (address == 3)
 	{
 		this->flashAddrs = TMC4671FlashAddrs({ADR_TMC3_MOTCONF, ADR_TMC3_CPR, ADR_TMC3_ENCA, ADR_TMC3_OFFSETFLUX, ADR_TMC3_TORQUE_P, ADR_TMC3_TORQUE_I, ADR_TMC3_FLUX_P, ADR_TMC3_FLUX_I,ADR_TMC3_ADC_I0_OFS,ADR_TMC3_ADC_I1_OFS,ADR_TMC3_ENC_OFFSET,ADR_TMC3_PHIE_OFS,ADR_TMC3_TRQ_FILT
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS			
-	,ADR_TMC3_COGGING_CAL
+	,ADR_TMC3_COGGING_CAL, ADR_TMC3_COGGING_SCALE, ADR_TMC3_COGGING_LEAD
 #endif
 		});
 	}
@@ -152,12 +152,7 @@ void TMC4671::saveFlash(){
 	Flash_Write(flashAddrs.torqueFilter, filterval);
 
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
-	// Save cogging state
-	uint16_t coggingFlash = (cogging_enabled ? 1 : 0);
-	Flash_Write(flashAddrs.coggingEnable, coggingFlash);
-	
-	int16_t scale_int = clip<float>(this->cogging_scale * 10000.0f, -32767, 32767);
-	Flash_Write(flashAddrs.coggingScale, (uint16_t)scale_int);
+	saveCoggingParams();
 #endif
 }
 
@@ -173,15 +168,27 @@ void TMC4671::saveAdcParams(){
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
 void TMC4671::saveCoggingTable(){
 	Flash_WriteCoggingTable(this->drv_address - 1, (void*)this->cogging_harmonics);
+	saveCoggingParams();
+}
+
+/**
+ * C15: persists the cogging enable flag, the scale (x10000, signed) and the phase lead time
+ * (microseconds, unsigned 16 bits, clamped to the accepted range).
+ */
+void TMC4671::saveCoggingParams(){
 	uint16_t coggingFlash = (cogging_enabled ? 1 : 0);
 	Flash_Write(flashAddrs.coggingEnable, coggingFlash);
 	int16_t scale_int = clip<float>(this->cogging_scale * 10000.0f, -32767, 32767);
 	Flash_Write(flashAddrs.coggingScale, (uint16_t)scale_int);
+	uint16_t lead_us = (uint16_t)clip<float, float>(roundf(this->cogging_phase_lead_time * 1000000.0f),
+		(float)COGGING_LEAD_MIN_US, (float)COGGING_LEAD_MAX_US);
+	Flash_Write(flashAddrs.coggingLead, lead_us);
 }
 
 void TMC4671::clearCoggingTable(){
 	memset(cogging_harmonics, 0, sizeof(cogging_harmonics));
 	cogging_enabled = false;
+	cogging_phase_lead_time = COGGING_LEAD_DEFAULT_S; // A new calibration starts from the default lead
 	saveCoggingTable();
 }
 #endif
@@ -253,6 +260,14 @@ void TMC4671::restoreFlash(){
 		this->cogging_scale = (float)scale_int / 10000.0f;
 	} else {
 		this->cogging_scale = 0.0f;
+	}
+
+	// C15: phase lead in us; boards flashed before C15 (no variable / 0xFFFF) keep the default
+	uint16_t lead_flash = 0;
+	if(Flash_Read(flashAddrs.coggingLead, &lead_flash) && lead_flash <= COGGING_LEAD_MAX_US) { // 0xFFFF (erased) is rejected
+		this->cogging_phase_lead_time = (float)lead_flash * 1e-6f;
+	} else {
+		this->cogging_phase_lead_time = COGGING_LEAD_DEFAULT_S;
 	}
 
 	Flash_ReadCoggingTable(this->drv_address - 1, (int16_t*)this->cogging_harmonics);
@@ -3162,6 +3177,7 @@ void TMC4671::registerCommands(){
 	registerCommand("coggingScale", TMC4671_commands::coggingScale, "Cogging compensation scale (0-100)",CMDFLAG_GET | CMDFLAG_SET);
 	registerCommand("coggingSpeedP", TMC4671_commands::coggingSpeedP, "Manual speed loop P gain for cogging",CMDFLAG_GET | CMDFLAG_SET);
 	registerCommand("coggingSpeedI", TMC4671_commands::coggingSpeedI, "Manual speed loop I gain for cogging",CMDFLAG_GET | CMDFLAG_SET);
+	registerCommand("coggingLead", TMC4671_commands::coggingLead, "Cogging phase lead time in us (0-1500, 0 = off)",CMDFLAG_GET | CMDFLAG_SET);
 #endif
 }
 
@@ -3585,6 +3601,17 @@ CommandStatus TMC4671::command(const ParsedCommand& cmd,std::vector<CommandReply
 
 	case TMC4671_commands::coggingSpeedI:
 		handleGetSet(cmd, replies, this->coggingSpeedI);
+		break;
+
+	case TMC4671_commands::coggingLead:
+		// C15: RAM value; stored by "save" (saveFlash) or at the end of a calibration
+		if (cmd.type == CMDtype::get) {
+			replies.emplace_back((int32_t)roundf(this->cogging_phase_lead_time * 1000000.0f));
+		} else if (cmd.type == CMDtype::set) {
+			this->cogging_phase_lead_time = (float)clip<int64_t, int64_t>(cmd.val, 0, COGGING_LEAD_MAX_US) * 1e-6f;
+		} else {
+			status = CommandStatus::ERR;
+		}
 		break;
 #endif
 

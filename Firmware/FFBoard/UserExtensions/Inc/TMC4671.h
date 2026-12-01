@@ -298,6 +298,7 @@ struct TMC4671FlashAddrs{
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
 	uint16_t coggingEnable = ADR_TMC1_COGGING_CAL;
 	uint16_t coggingScale = ADR_TMC1_COGGING_SCALE;
+	uint16_t coggingLead = ADR_TMC1_COGGING_LEAD;
 #endif
 };
 
@@ -419,7 +420,7 @@ class TMC4671 :
 		svpwm,fullCalibration,calibrated,abnindexenabled,findIndex,getState,encpol,combineEncoder,invertForce,vmTmc,
 		extphie,torqueFilter_mode,torqueFilter_f,torqueFilter_q,pidautotune,fluxbrake,pwmfreq,
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
-		cogging,calibrateCogging, coggingTable, coggingScale, coggingSpeedP, coggingSpeedI
+		cogging,calibrateCogging, coggingTable, coggingScale, coggingSpeedP, coggingSpeedI, coggingLead
 #endif
 	};
 
@@ -747,6 +748,10 @@ private:
 	bool cogging_enabled = false;
 	float cogging_scale = 0.5f;
 	float cogging_phase_lead_time = 0.0008f; // Predictive phase-lead time (seconds) calibrated on high-speed passes
+	static constexpr float COGGING_LEAD_DEFAULT_S = 0.0008f; // Default when nothing valid is stored
+	static constexpr uint16_t COGGING_LEAD_MIN_US = 0;        // Accepted stored range (0 = lead off, for A/B tests)
+	static constexpr uint16_t COGGING_LEAD_MAX_US = 1500;
+	void saveCoggingParams(); // Persist enable flag, scale and phase lead (C15)
 	static constexpr float COGGING_RIPPLE_CORNER_VEL = 0.6f; // Corner speed (0.6 turns/s = 36 RPM) for RL/PI asymptotic ripple model
 	uint32_t last_turn_us = 0;
 	float last_turn_pos_f = 0.0f;

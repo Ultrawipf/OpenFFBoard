@@ -109,6 +109,7 @@ const uint16_t VirtAddVarTab[NB_OF_VAR] =
 	ADR_TMC1_TRQ_FILT,
 	ADR_TMC1_COGGING_CAL,
 	ADR_TMC1_COGGING_SCALE,
+	ADR_TMC1_COGGING_LEAD, // Cogging phase lead time in us
 // AXIS2
 	ADR_AXIS2_CONFIG, // 0-2 ENC, 3-5 DRV
 	ADR_AXIS2_POWER,
@@ -143,6 +144,7 @@ const uint16_t VirtAddVarTab[NB_OF_VAR] =
 	ADR_TMC2_TRQ_FILT,
 	ADR_TMC2_COGGING_CAL,
 	ADR_TMC2_COGGING_SCALE,
+	ADR_TMC2_COGGING_LEAD, // Cogging phase lead time in us
 // AXIS3
 	ADR_AXIS3_CONFIG, // 0-2 ENC, 3-5 DRV
 	ADR_AXIS3_POWER,
@@ -177,6 +179,7 @@ const uint16_t VirtAddVarTab[NB_OF_VAR] =
 	ADR_TMC3_TRQ_FILT,
 	ADR_TMC3_COGGING_CAL,
 	ADR_TMC3_COGGING_SCALE,
+	ADR_TMC3_COGGING_LEAD, // Cogging phase lead time in us
 // RMD CAN Motor
 	ADR_RMD1_DATA1, //0-4 CAN ID
 	ADR_RMD1_TORQUE, //Maximum current
@@ -337,6 +340,7 @@ const uint16_t exportableFlashAddresses[NB_EXPORTABLE_ADR] =
 	ADR_TMC1_TRQ_FILT,
 	ADR_TMC1_COGGING_CAL,
 	ADR_TMC1_COGGING_SCALE,
+	ADR_TMC1_COGGING_LEAD, // Cogging phase lead time in us
 // AXIS2
 	ADR_AXIS2_CONFIG, // 0-2 ENC, 3-5 DRV
 	ADR_AXIS2_POWER,
@@ -371,6 +375,7 @@ const uint16_t exportableFlashAddresses[NB_EXPORTABLE_ADR] =
 	ADR_TMC2_TRQ_FILT,
 	ADR_TMC2_COGGING_CAL,
 	ADR_TMC2_COGGING_SCALE,
+	ADR_TMC2_COGGING_LEAD, // Cogging phase lead time in us
 // AXIS3
 	ADR_AXIS3_CONFIG, // 0-2 ENC, 3-5 DRV
 	ADR_AXIS3_POWER,
@@ -405,6 +410,7 @@ const uint16_t exportableFlashAddresses[NB_EXPORTABLE_ADR] =
 	ADR_TMC3_TRQ_FILT,
 	ADR_TMC3_COGGING_CAL,
 	ADR_TMC3_COGGING_SCALE,
+	ADR_TMC3_COGGING_LEAD, // Cogging phase lead time in us
 // RMD CAN Motor
 	ADR_RMD1_DATA1, //0-4 CAN ID
 	ADR_RMD1_TORQUE, //Maximum current
