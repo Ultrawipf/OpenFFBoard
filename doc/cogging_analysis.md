@@ -276,7 +276,7 @@ Implemented for ultra-fast deterministic execution (zero extra SPI reads, zero d
 
 This section records the analysis of the Step 4.2 speed-dependent behaviour and of the cascade $K_i$ magnitude after commits `1f0d0048` → `29540001`. It is based on code review and on a field calibration log; the frequency figures use a simplified loop model and must be read as orders of magnitude, not as measurements.
 
-**Reading guide**: §11.0–§11.6 describe the code **as it was at `29540001`**, which is what the field log was recorded with. Step numbers there follow the old order (2.2 = friction, 2.3 = inertia). §11.7 is the action plan derived from that analysis, §11.8 its rationale, §11.9 the review of its implementation, §11.10 the first hardware run after the §11.9 fixes, §11.11 the in-hand validation and the harmonic-selection review, §11.12 the second hardware run with the C1/C3/C5/C6 diagnostics, and §11.13 the third run (stabilized passes) with the scale, outlier and phase-lead follow-ups. Where §11.9 corrects an §11.7 action, **§11.9 takes precedence**; where §11.10 corrects §11.9, **§11.10 takes precedence**.
+**Reading guide**: §11.0–§11.6 describe the code **as it was at `29540001`**, which is what the field log was recorded with. Step numbers there follow the old order (2.2 = friction, 2.3 = inertia). §11.7 is the action plan derived from that analysis, §11.8 its rationale, §11.9 the review of its implementation, §11.10 the first hardware run after the §11.9 fixes, §11.11 the in-hand validation and the harmonic-selection review, §11.12 the second hardware run with the C1/C3/C5/C6 diagnostics, §11.13 the third run (stabilized passes) with the scale, outlier and phase-lead follow-ups, and §11.14 the fourth run with the five-tier / phase-lead reliability proposal. Where §11.9 corrects an §11.7 action, **§11.9 takes precedence**; where §11.10 corrects §11.9, **§11.10 takes precedence**.
 
 ### 11.0 Reference Field Log (MiGe 130ST-M15015, external encoder 4,194,304 CPR, 4 kHz, decimation 1)
 
@@ -816,7 +816,9 @@ Same rig and settings. Table and scale saved to Flash. In-hand feeling reported 
 2.  **Enable `speed_delta`** (H4): the cause of F3 is now identified (start-up transient) and the speed dependence is symmetric. Before enabling, apply the R6 re-basing ($A_0' = A_0 - \delta S_0$) and check that `diag_fit` is reproducible over two runs.
 3.  **Tier 3 FWD acceleration**: the FWD/BWD asymmetry in $\lvert A\rvert$ at 90 RPM (×3) is not explained. Compare `MaxErr`/`MaxIq` of the two passes on the next run before relaxing C1c further.
 
-#### 11.13.5 $\tau_{lead}$ Not Persisted Across Reboots (C15, Proposed)
+#### 11.13.5 $\tau_{lead}$ Not Persisted Across Reboots (C15, Implemented after the 5th run)
+
+> **Status:** implemented as specified below, with two deviations: the stored range is 0–1500 µs (0 = lead off, so an A/B test without lead survives a reboot; erased cell `0xFFFF` still falls back to 0.8 ms), and a `coggingLead` command (µs, get/set, RAM, persisted by `save`) is added. `clearCoggingTable()` resets $\tau_{lead}$ to 0.8 ms. The user chose to persist before C16.
 
 **Observed behaviour.** `cogging_phase_lead_time` is a RAM member of `TMC4671` (`TMC4671.h`, default `0.0008f`). The calibration writes it, and the run-time code uses it (`applyTorqueWithAnticogging()`), but it is never written to or read from Flash. After a reboot it is back to 0.8 ms, whatever the calibration found. §2 already states "*kept in RAM and defaults to 0.8 ms on reboot*", but only as a description, without a reason.
 
@@ -840,4 +842,153 @@ Same rig and settings. Table and scale saved to Flash. In-hand feeling reported 
 | 6. Command | Optional: make `coggingTable` / a `coggingLead` command able to set it, and save it with the scale. |
 
 **Risk.** Low for TMC1. The address map is shared by all modules and exported by the configurator (`exportableFlashAddresses`), so the change must go through the CSV and the generator, and the configurator export/import must tolerate the three new addresses. Step 3 also fixes the scale address of instances 2 and 3, which changes where their scale is stored: boards that used a second TMC4671 with anticogging would lose their stored scale once (recalibrate).
+
+**Prerequisite.** Persist $\tau_{lead}$ only once its estimate is reliable (§11.14.3, C16). Otherwise C15 would store fit noise permanently instead of losing it at reboot.
+
+---
+
+### 11.14 Fourth Hardware Run (`2d070b6`) and Tier/Phase-Lead Proposal
+
+Same rig and settings. Table and scale saved to Flash. Screenshots of the table viewer (PREV = previous table, NEW = this run) are attached to the run notes.
+
+#### 11.14.1 Log and Table Summary
+
+| Quantity | 3rd run (`a1cdc65`) | 4th run (`2d070b6`) | Comment |
+| :--- | :--- | :--- | :--- |
+| Breakout | 235 | 360 | Varies between runs (position, temperature); no effect on the table |
+| $J$ / $B_{phys}$ / $T_C$ | 374.6 / 22.90 / 202 | **318.9** / 24.12 / 207 | $J$ spread over four runs: 294–381 (±13 %), F4/G4 still open (viscous share 43 %) |
+| Tier 0 main harmonic | H36, 14.3, 0.58 rad | H36, 14.3, 0.57 rad | Table reproducible |
+| Low orders | H4 5.7 | H4 7.7 | H1–H3 at noise level |
+| Tier 1 / 2 H36 (FWD, BWD) | 14.6, 14.8 / 17.5, 18.0 | 14.7, 14.8 / 15.7, 15.4 | Healthy, directions agree |
+| Ratio to $A_0$ (T1 / T2) | 1.03 / 1.24 | 1.03 / 1.08 | **Speed dependence not reproducible** (`diag_fit` 7 → 3) |
+| Tier 3 H36 (FWD, BWD) | 25.4, 25.0 | **64.9**, 28.4 | Erratic, see I3 |
+| $\hat{J}$ fit | 153 (ratio 0.41) | rejected (ratio 0.03) | Not usable |
+| $\tau_{lead}$ | default 0.80 ms | **0.31 ms** (C14, 2 tiers) | Fit noise, see I4 |
+| Scale residual at 1.0 (FWD / BWD) | 0.63 (single value) | −0.21 (−0.07 / −0.35) | **C13 works** |
+| Scale | 1.0424 | **0.9867** | Plausible again |
+| Viewer: Low P2P (10 RPM) / High P2P (120 RPM) | 0.083 / 0.085 A | 0.083 / 0.083 A | Same table; High = Low because `speed_delta` = 0 |
+| Viewer: phase lead | 800 µs | 311 µs | Only visible difference; RAM only (§11.13.5) |
+
+#### 11.14.2 Findings
+
+*   **I1 — Table and scale are now reproducible.** H36 = 14.3 / 0.57 rad again. With the stabilized scale passes (C13), FWD and BWD residuals agree (−0.07 / −0.35) and the scale is 0.9867, against 1.0424 with the old start-up in the 3rd run.
+*   **I2 — No reproducible speed dependence below 30 RPM.** Tier 2 / $A_0$ is 1.08 here against 1.24 in the 3rd run. Keeping `speed_delta` = 0 is justified.
+*   **I3 — Tier 3 (90 RPM) is erratic, and the affected direction changes from run to run:**
+
+    | Run | $\lvert JA\rvert$ FWD | $\lvert JA\rvert$ BWD | $\lvert U\rvert$ FWD / BWD |
+    | :--- | :--- | :--- | :--- |
+    | 2nd | 5.8 | **32.4** | 6.8 / 17.1 |
+    | 3rd | **18.7** | 5.9 | 16.4 / 12.0 |
+    | 4th | **52.7** | 21.0 | 6.0 / 8.9 |
+
+    The start-up transient is excluded (C12). The measured H36 acceleration at 54 Hz would need ≈ 50 counts of torque, while the command stays at 6–9 counts and a full phase error of the feedforward is bounded by $2A_0$ ≈ 28.6. **Working hypothesis**: a resonance of the encoder coupling near 54 Hz. The encoder would oscillate relative to the rotor and measure an acceleration that the rotor does not have, so it costs no torque. This would explain $\lvert JA\rvert \gg \lvert U\rvert$ and the systematically rejected $\hat{J}$ fit. It is not confirmed. On this rig, Tier 3 data at 90 RPM has no physical meaning until the mechanics are checked (encoder coupling play, stiffness, tightening). The same resonance can also degrade the FFB around 90 RPM.
+*   **I4 — $\tau_{lead}$ = 0.31 ms is fit noise.** C14 used two tiers (12 and 30 RPM) with phase differences of 0.18 and 0.22 rad. With two points the line passes exactly through both, so there is no residual to judge the fit. For a phase noise of ≈ 0.05 rad per tier (spread observed between runs), the standard error of $\tau$ is ≈ ±0.5 ms. The 0.31 ms of this run and the ≈ 1.1 ms that the 3rd run would have given are both within the noise. C14 lets a calibration apply such a value until reboot.
+
+#### 11.14.3 Proposal: Five Tiers and a Reliability Criterion for $\tau_{lead}$ (C16, Not Implemented)
+
+**Idea.** Use five tiers, **10, 15, 30, 60, 90 RPM**, and keep the fitted $\tau_{lead}$ only when the accepted tiers make it reliable.
+
+**Why the speed spread matters more than the tier count.** $\tau_{lead}$ is the slope of $\varphi_F - \varphi_B = c + 2\omega_k\tau$. Its sensitivity grows with speed (H36, $\omega_k = 2\pi \cdot 36 \cdot v$):
+
+| Tier | H36 frequency | Effect of 1 ms of delay on $\varphi_F - \varphi_B$ |
+| :--- | :--- | :--- |
+| 10 RPM | 6 Hz | 0.075 rad |
+| 15 RPM | 9 Hz | 0.11 rad |
+| 30 RPM | 18 Hz | 0.23 rad |
+| 60 RPM | 36 Hz | 0.45 rad |
+| 90 RPM | 54 Hz | 0.68 rad |
+
+Standard error of the slope: $\sigma_\tau = \sigma_\varphi / \sqrt{\sum_t (x_t - \bar{x})^2}$ with $x_t = 2\omega_{k,t}$. For $\sigma_\varphi$ = 0.05 rad:
+
+| Accepted tiers | $\sigma_\tau$ | Usable? |
+| :--- | :--- | :--- |
+| 12, 30 (4th run) | ±0.52 ms | No |
+| 10, 15, 30 | ±0.45 ms | No, despite three tiers |
+| 10, 30, 60 | ±0.19 ms | Yes |
+| 10, 15, 30, 60 | ±0.17 ms | Yes |
+| 30, 60, 90 | ±0.16 ms | Yes |
+| All five | ±0.10 ms | Good |
+
+The tier that makes $\tau_{lead}$ usable is **60 RPM**. The 10 and 15 RPM tiers mainly pin the offset $c$, and they help the speed regression, because $S(\omega)$ changes fast at low speed (0.22 / 0.29 / 0.45 at 10 / 15 / 30 RPM) and saturates above (0.63 / 0.71 at 60 / 90 RPM). A criterion of "at least three good tiers" alone is therefore not enough: 10 / 15 / 30 RPM passes it and still gives ±0.45 ms.
+
+**Acceptance criterion for $\tau_{lead}$:**
+
+1.  At least three tiers accepted in both directions (C1c) and below `f_gate`.
+2.  Estimated $\sigma_\tau$ < 0.2 ms, with $\sigma_\varphi$ taken from the fit residuals (possible with ≥ 3 points: $\sigma_\varphi^2 = \sum r_t^2/(n-2)$), floored at 0.05 rad so that a lucky alignment of three points is not over-trusted.
+3.  $\tau$ within 0.1–1.5 ms (unchanged).
+4.  With ≥ 4 tiers: drop the tier with the largest residual if it exceeds $3\sigma_\varphi$, refit once, and re-check 1–3. This is useful if 90 RPM stays disturbed (I3).
+5.  Otherwise keep the default 0.8 ms and log the reason.
+
+Log line: `Phase lead fit: tau=… ms ±… ms, offset=… rad, tiers=10/15/30/60 [dropped 90]`.
+
+**Other effects.** The $\hat{J}$ fit and the speed regression also get more points. C1c already scales its limits with $S(\omega)$, so no threshold change is needed for the new tiers.
+
+**Cost and constraints:**
+
+| Item | Impact |
+| :--- | :--- |
+| Duration | ≈ +17 s. The 10 RPM tier is the longest: 6 s per direction for the measured revolution alone. |
+| Heap | `CoggingTierBuffers` from 3 to 5 tiers: 1.9 → 3.2 kB (+1.3 kB) on the FreeRTOS heap. Check the remaining heap margin. `tier_dir_ok`, `tier_used` and `pass_st` grow accordingly (stack, small). |
+| Torque headroom | The headroom check currently caps or skips Tier 3 only; apply it to 60 RPM too. |
+| Code | Replace the hard-coded `3` (tier loops, `tier_rpms[3]`, `NUM_TIERS`) with a tier count constant. |
+
+**Caveat on 60 RPM.** The 54 Hz resonance hypothesis is not confirmed. At 60 RPM H36 is at 36 Hz, away from 54 Hz, but order 54 would fall on it. If the resonance is broad, 60 RPM can be disturbed as well. Then the criterion rejects $\tau$ and the default stays, so no noisy value is applied. The FWD/BWD diagnostics at 60 and 90 RPM would also help locate the resonance.
+
+#### 11.14.4 Recommended Order
+
+1.  Check the encoder coupling mechanically (I3), independently of the firmware.
+2.  In-hand test after a reboot (scale 0.9867, $\tau_{lead}$ back to 0.8 ms): this is the configuration that persists today.
+3.  C16 (five tiers + $\tau_{lead}$ reliability criterion). Until then, C14 can apply a noisy $\tau_{lead}$ until reboot; if this matters for tests, limit C14 to "≥ 3 tiers" as an interim guard.
+4.  C15 (persist $\tau_{lead}$) only after C16.
+5.  C4 (J pulse exit speed) remains open: $J$ varies by ±13 % across runs (§11.12.2 G4, §11.14.1).
+
+---
+
+### 11.15 Fifth Hardware Run (`2d070b6`, Kp/Ki 850/1100) and Changes C15–C18, C4
+
+Same rig, same code as the 4th run, current loop retuned to `Kp/Ki = 850/1100` (Torque and Flux). The encoder coupling was checked mechanically: **no play**, shaft and support tightly fixed.
+
+#### 11.15.1 Log Summary
+
+| Quantity | 4th run | 5th run | Comment |
+| :--- | :--- | :--- | :--- |
+| Breakout / $T_C$ / $B_{phys}$ | 360 / 207 / 24.12 | 160 / 213 / 25.40 | Stable |
+| $J$ | 318.9 | **247.3** | Spread over five runs: 247–381; viscous share during the J pulse 57 % |
+| Tier 0 H36 | 14.3, 0.57 rad | 14.2, 0.57 rad | Table reproducible |
+| Tier 1 / 2 H36 (FWD, BWD) | 14.7, 14.8 / 15.7, 15.4 | 14.1, 14.1 / 14.4, 15.1 | Healthy |
+| Tier 3 H36 (FWD, BWD) | 64.9, 28.4 | 16.6, 19.5 (BWD excluded, 17.5 > 17.3) | $\lvert JA\rvert$ BWD 23.3 vs $\lvert U\rvert$ 7.9 |
+| Tier 3 `MaxErr` / `MaxIq` | — | 0.28–0.30° / 693–716 | 3× the Tier 2 tracking error |
+| $\varphi_F - \varphi_B$ (T1 / T2 / T3) | 0.18 / 0.22 / — | 0.15 / 0.25 / −1.37 rad | T3 not usable |
+| $\tau_{lead}$ | 0.31 ms (2 tiers) | **0.71 ms** (2 tiers) | Still ±0.5 ms statistically |
+| Scale | 0.9867 | 0.9923 | Residual FWD/BWD −0.43 / +0.19 |
+
+**In-hand feeling:** better than before with $\tau_{lead}$ = 0.71 ms, but **catches at the cogging peaks**, where the compensation changes from rising to falling. **90 RPM tier:** the motor starts fast and there is a visible jolt before it settles.
+
+#### 11.15.2 Analysis
+
+*   **J1 — 0.71 ms is physically plausible.** From the slew-rate study of the 130ST-M15015 (R ≈ 0.55 Ω, L ≈ 1.35 mH, 22 V, Kt ≈ 1.12 Nm/A): with Kp/Ki ≈ 850/1100 the current loop is at −1 dB near 145 Hz and −3 dB near 280 Hz, i.e. an equivalent group delay of ≈ 0.3–0.5 ms at the H36 frequencies of interest (7–54 Hz). Encoder read, 4 kHz thread and asynchronous SPI add ≈ 0.25–0.5 ms. Slew rate is not limiting (≥ 9 Nm/ms available against a compensation of ≈ 14 counts below 100 Hz), and the game FFB rate (≈ 440 Hz) is irrelevant because the compensation is computed at 4 kHz in `TMC_ExternalEncoderUpdateThread::Run()`. The 2-tier fit still carries ±0.5 ms of uncertainty (§11.14.2 I4).
+*   **J2 — Catches at the peaks point to the waveform, not to a global delay.** At a peak the torque derivative is zero, so a pure delay error is felt at the zero crossings, not at the peaks. Candidates: (a) the run-time lead is `lead × order` (capped ±1 rad), exact for a pure delay; the current loop is not a pure delay, so H72/H108, which shape the peaks, may be over-led; (b) the speed estimate used for the lead is low-passed (`vel_alpha` 0.075 ≈ 3 ms at 4 kHz), so the lead lags speed changes of the hand; (c) the scale is fitted on H36 only, at 12 RPM. A/B test without recalibration: `coggingLead` 0 / 400 / 710 µs (C15 command).
+*   **J3 — The 90 RPM jolt is a feedforward step, not a short settle.** The ramp reached 1.5 tr/s in 0.3 s (5 tr/s², 31.4 rad/s²); the inertia feedforward $J\,2\pi\,a$ ≈ 78 counts was applied in one sample at ramp start and removed in one sample at ramp end. `Settle: 300ms` only shows that the EMA criterion was met at the minimum time.
+*   **J4 — Tier 3 acceleration anomaly with no mechanical play.** With the coupling ruled out, the main hypothesis becomes **sampling-time jitter**: acceleration is a second difference with a fixed 250 µs `dt`; a timing error δt gives an acceleration error ≈ $v\,\delta t / T^2$, i.e. proportional to speed — invisible at 12–30 RPM, dominant at 90 RPM, and with a direction that changes between runs. At 90 RPM, 10 µs of jitter gives ≈ 240 tr/s² of noise per sample. Not confirmed: C18 adds the diagnostic.
+
+#### 11.15.3 Changes in This Revision
+
+| ID | Finding | Change |
+| :--- | :--- | :--- |
+| C15 | §11.13.5 | $\tau_{lead}$ persisted: `ADR_TMC1/2/3_COGGING_LEAD` (`0x32F` / `0x36F` / `0x3AF`) via `memory_map.csv` + `generate_memory.py`; `saveCoggingParams()` used by `saveFlash()` and `saveCoggingTable()`; restore accepts 0–1500 µs, otherwise 0.8 ms; `clearCoggingTable()` resets to 0.8 ms; `setAddress()` now sets `coggingScale`/`coggingLead` per instance (TMC2/3 formerly used the TMC1 scale address). New command `coggingLead` (µs, 0 = lead off, RAM until `save`). |
+| C16 | §11.14.3, J1 | Five tiers **10 / 15 / 30 / 60 / 90 RPM** (`NUM_TIERS` = 5, loops on `NT`). The torque headroom cap applies to every tier: a tier is clamped to the cap and skipped if it collapses onto the previous tier or falls below its minimum (60 → ≥ 45, 90 → ≥ 72 RPM). $\tau_{lead}$ is kept only if ≥ 3 tiers, $\sigma_\tau$ < 0.2 ms ($\sigma_\varphi$ from the residuals, floored at 0.05 rad), 0.1–1.5 ms; with ≥ 4 tiers the worst tier is dropped once if > 3 $\sigma_\varphi$. Otherwise **default 0.8 ms** (not the previous value). Log: `Phase lead fit: tau=… ms +-… ms, offset=…, sphi=…, tiers=10/15/30/60`. `pass_st` moved to the heap. |
+| C17 | J3 | `runStabilizedPass()`: ramp acceleration capped at **2 tr/s²** (only 60/90 RPM affected), **jerk-limited S-curve** (acceleration rise/fall 0.1 s, applied to Ramp and RampDown), minimum settle **300 ms + 200 ms per tr/s** (90 RPM: 600 ms, 30 RPM: 400 ms). |
+| C18 | J4 | Per-pass timing diagnostic during Measure: RMS deviation and max of the real loop period (`micros()`), share of encoder steps > 1.5× nominal. Log: `T<n> FWD/BWD timing -> dtJit:…us dtMax:…us \| DblStep:…%`. |
+| C4 | G4, J | J pulses: T2 retried up to 3 times (×0.75) when it exits above **90 RPM** (formerly only on the 300 RPM overspeed, once), keeping T2 − T1 ≥ 300. |
+
+**Cost:** five tiers + longer settles ≈ +25 s of calibration. Heap: `CoggingTierBuffers` 1.9 → 3.2 kB, plus `pass_st` (≈ 0.6 kB, freed at the end of Step 4.2).
+
+#### 11.15.4 What to Check on the Next Run
+
+1.  After the calibration and **after a reboot**: `coggingLead?` returns the logged value (C15).
+2.  `Phase lead fit` line: tiers used, $\sigma_\tau$; whether 60/90 RPM are kept or dropped (C16).
+3.  No jolt at 60/90 RPM start; `Settle` ≥ 400/600 ms; Tier 3/4 `MaxErr` close to Tier 2 (C17).
+4.  `timing` lines: if `dtJit` or `DblStep` grows at 60/90 RPM and the $\lvert JA\rvert$ anomaly follows, J4 is confirmed → next step is real-`dt` (timestamped) velocity/acceleration in the DFT.
+5.  J pulses: `too fast` retries and the $J$ spread over two runs (C4).
+6.  In hand: `coggingLead` 0 / 400 / calibrated value for the peak catches (J2). If 400 helps without losing compensation at medium speed, implement a per-harmonic lead cap (next change).
 

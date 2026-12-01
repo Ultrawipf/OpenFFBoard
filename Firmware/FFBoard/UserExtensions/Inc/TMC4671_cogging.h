@@ -85,7 +85,7 @@ struct CoggingDftBuffers {
 
 // Heap-allocated multi-speed tier DFT buffers (prevents ~2 KB stack frame in profileMultiSpeedRipple)
 struct CoggingTierBuffers {
-	static constexpr size_t NUM_TIERS = 3;
+	static constexpr size_t NUM_TIERS = 5; // C16: 10, 15, 30, 60, 90 RPM
 	static constexpr size_t NUM_DIRS = 2;
 	static constexpr size_t NUM_HARMONICS = 20;
 	float U_c[NUM_TIERS][NUM_DIRS][NUM_HARMONICS];
@@ -118,6 +118,10 @@ struct CoggingPassStats {
 	float enc_ms = 0.0f;
 	uint32_t samples = 0;
 	bool done = false;      // pass reached HoldEnd normally (false: pass timeout)
+	// C18: loop timing jitter during Measure (real micros() period vs nominal)
+	float dt_jit_us = 0.0f; // RMS deviation of the loop period (us)
+	float dt_max_us = 0.0f; // max loop period (us)
+	float dbl_pct = 0.0f;   // % of samples with a double-length step (|dpos| > 1.5x nominal)
 };
 
 // C13: per-pass DFT output of one stabilized pass, normalized 2/N.
