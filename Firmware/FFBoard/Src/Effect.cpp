@@ -26,7 +26,7 @@
 #include "EffectsCalculator.h"
 
 // =======================================================================
-// Classe de base : Effect
+// Baseclass : Effect
 // =======================================================================
 std::unique_ptr<Effect> Effect::create(uint8_t effectType) {
     switch (effectType) {
@@ -87,17 +87,17 @@ int32_t Effect::processForce(uint8_t axis, metric_t* metrics, uint8_t global_gai
         }
     }
 
-    // 1. Calcul spécifique à l'effet
+    // 1. Calculate effect
     int32_t raw_force = calculateRawForce(axis, metrics);
 
-    // 2. Application de la composante vectorielle (direction)
+    // 2. Apply direction magnitude to axis
     float angle_ratio = axisMagnitudes[axis];
     int32_t final_force = raw_force * angle_ratio;
 
-    // 3. Application des gains locaux (propre à l'effet)
+    // 3. Apply effect gain
     final_force = (final_force * gain) / 255;
 
-    // 4. Application du filtre spécifique à l'effet
+    // 4. Apply filter
     if (filter[axis] != nullptr && filter[axis]->getFc() < 0.5) {
         final_force = filter[axis]->process(final_force);
     }
@@ -177,7 +177,7 @@ void EffectPeriodic::updateReconstruction(float new_mag, float new_offset) {
 
 int32_t EffectTemporal::getEnvelopeMagnitude(int32_t baseMagnitude) {
     if(duration == FFB_EFFECT_DURATION_INFINITE || duration == 0) {
-        return baseMagnitude; // Enveloppe ignorée pour un effet infini
+        return baseMagnitude; // Ignore envelope
     }
     int32_t scaler = std::abs(baseMagnitude);
     uint32_t elapsed_time = HAL_GetTick() - startTime;
