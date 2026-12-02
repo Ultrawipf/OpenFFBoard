@@ -37,9 +37,9 @@ enum class EffectParameter : uint8_t {
 // =======================================================================
 // BASE CLASS : Effect
 //    Effect (type, state, duration, gain, magnitudes)                                                                                                                                                                                      
-//      ├── EffectConditional (+ useSingleCondition, array de conditions)                                                                                                                                                                   
+//      ├── EffectConditional (+ useSingleCondition, array of conditions)
 //      │    └── Spring, Damper, Friction, Inertia                                                                                                                                                                                          
-//      └── EffectTemporal (+ enveloppe attack/fade, magnitude de base)                                                                                                                                                                     
+//      └── EffectTemporal (+ envelope attack/fade, magnitude of base)
 //           ├── EffectConstant, EffectRamp                                                                                                                                                                                                 
 //           └── EffectPeriodic (+ phase, period, offset)                                                                                                                                                                                   
 //                └── Sine, Square, Triangle, Sawtooth                                                                                                                                                                                      
@@ -110,7 +110,7 @@ public:
 };
 
 // =======================================================================
-// BRANCH 1 : EffectTemporal (Basés sur le temps)
+// BRANCH 1 : Base effect (non conditional)
 // =======================================================================
 class EffectTemporal : public Effect {
 protected:
@@ -139,7 +139,7 @@ public:
 };
 
 // =======================================================================
-// BRANCH 1.5 : EffectPeriodic
+// BRANCH 1.5 : Periodic effect (Time based)
 // =======================================================================
 class EffectPeriodic : public EffectTemporal {
 protected:
@@ -218,7 +218,7 @@ protected:
 
 
 // =======================================================================
-// BRANCH 2 : EffectConditional (Basés sur la physique de l'axe)
+// BRANCH 2 : Conditional effect (Based on metric)
 // =======================================================================
 class EffectConditional : public Effect {
 protected:
