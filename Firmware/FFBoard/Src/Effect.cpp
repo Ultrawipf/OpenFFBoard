@@ -466,7 +466,10 @@ int32_t EffectFriction::calculateRawForce(uint8_t axis, metric_t* metrics) {
         if (conditions[con_idx].negativeSaturation != 0 || conditions[con_idx].positiveSaturation != 0) {
             force = clip<int32_t, int32_t>(force, -conditions[con_idx].negativeSaturation, conditions[con_idx].positiveSaturation);
         }
-        return -force; 
+        // Friction gain and scaler like the other condition effects (applied in calcConditionEffectForce there)
+        float gainfactor = (float)(this->typeGain + 1) / 256.0f;
+        force = (int32_t)(force * gainfactor * this->typeScaler);
+        return -force;
     }
     return 0;
 }
