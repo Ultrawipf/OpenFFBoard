@@ -1,9 +1,11 @@
-### v1.18.0
-- Added iC-Haus TW39 encoder
-- Added DSP library for filters
-- Added FFB multiband equalizer
-- Added effect interpolation
-- Some TMC4671 fixes
+### v1.18.1
+- Added in v1.18.0:
+  - Added iC-Haus TW39 encoder
+  - Added DSP library for filters
+  - Added FFB multiband equalizer
+  - Added effect interpolation
+  - Some TMC4671 fixes
+- Internal effect system rework (PR #201)
 
 ### v1.17.1
 - Fixed CAN filters for extended IDs
