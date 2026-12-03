@@ -260,7 +260,14 @@ void HidFFB::new_effect(FFB_CreateNewEffect_Feature_Data_t* effect){
 		return;
 	}
 	std::unique_ptr<Effect> new_effect = Effect::create(effect->effectType);
-	if (!new_effect) return;
+	if (!new_effect){ // Effect type not implemented (custom force). Must not leave the result of the last allocation in the report
+		blockLoad_report.effectBlockIndex = 0;
+		blockLoad_report.loadStatus = 3; // Block load error
+#ifdef DEBUGLOG
+		CommandHandler::logSerialDebug("Unsupported effect type:" + std::to_string(effect->effectType));
+#endif
+		return;
+	}
 
 	this->effects_calc->logEffectType(effect->effectType,false);
 #ifdef DEBUGLOG
