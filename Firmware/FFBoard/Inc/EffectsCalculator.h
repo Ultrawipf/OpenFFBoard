@@ -70,11 +70,15 @@ struct effect_stat_t {
 	uint8_t state=0;                         //!< State of the effect
 };
 
+/**
+ * Intensities the conditions of the system effects were last set up with.
+ * 0 as default to detect a non-zero change.
+ */
 struct AxisSystemIntensities {
-	uint8_t idleSpring = 0xFF;
-	uint8_t damper = 0xFF;
-	uint8_t friction = 0xFF;
-	uint8_t inertia = 0xFF;
+	uint8_t idleSpring = 0;
+	uint8_t damper = 0;
+	uint8_t friction = 0;
+	uint8_t inertia = 0;
 };
 
 enum class EffectsCalculator_commands : uint32_t {
