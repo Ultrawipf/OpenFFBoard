@@ -6,6 +6,7 @@
   - Added effect interpolation
   - Some TMC4671 fixes
 - Internal effect system rework (PR #201)
+- HID command interface not blocking when unpolled (Fixes unresponsive serial on linux)
 
 ### v1.17.1
 - Fixed CAN filters for extended IDs
