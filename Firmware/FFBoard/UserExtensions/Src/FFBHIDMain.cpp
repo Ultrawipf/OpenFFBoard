@@ -222,7 +222,7 @@ void FFBHIDMain::send_report(){
 	/*
 	 * Only send a new report if actually changed since last time or timeout and hid is ready
 	 */
-	if( (reportSendCounter > 100/usb_report_rate || reportHID->changed()) )
+	if( (reportSendCounter > HID_KEEPALIVE_MS/usb_report_rate || reportHID->changed()) )
 	{
 		tud_hid_report(0, reportHID->getBuffer(), reportHID->getLength());
 		reportHID->swap(); // Report has changed and was sent. Swap buffers.

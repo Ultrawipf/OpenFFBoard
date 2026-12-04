@@ -43,6 +43,8 @@ class FFBHIDMain: public FFBoardMain, public cpp_freertos::Thread, PersistentSto
 	};
 
 public:
+	static constexpr uint32_t HID_KEEPALIVE_MS = 100; // Gamepad report is resent at least this often even if unchanged
+
 	FFBHIDMain(uint8_t axisCount,bool hidAxis32b = false);
 	virtual ~FFBHIDMain();
 	void setFFBEffectsCalc(std::shared_ptr<EffectsControlItf> ffb,std::shared_ptr<EffectsCalculator> effects_calc);
