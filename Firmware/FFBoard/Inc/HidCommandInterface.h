@@ -9,6 +9,7 @@
 #define INC_HIDCOMMANDINTERFACE_H_
 #include "CommandInterface.h"
 #include "semaphore.hpp"
+#include "mutex.hpp"
 #include "thread.hpp"
 #include "ffb_defs.h"
 #include "CommandHandler.h"
@@ -50,10 +51,14 @@ public:
 	bool readyToSend();
 	void Run();
 	bool waitingToSend();
+	bool hostPolling();
 
 private:
 	std::vector<ParsedCommand> commands;
 	std::vector<HID_CMD_Data_t> outBuffer;
+	cpp_freertos::MutexStandard outBufferMutex; // outBuffer is filled from other threads while Run() sends
+	void pushOut(const HID_CMD_Data_t& data);
+	volatile uint32_t lastTxCompleteTime = 0; // Tick of the last completed IN report on this HID interface
 	bool enableBroadcastFromOtherInterfaces = true; // TODO make configurable via command
 	//static cpp_freertos::BinarySemaphore threadSem;
 	const uint32_t maxQueuedReplies = 50;
