@@ -172,8 +172,7 @@ void TMC4671::saveCoggingTable(){
 }
 
 /**
- * C15: persists the cogging enable flag, the scale (x10000, signed) and the phase lead time
- * (microseconds, unsigned 16 bits, clamped to the accepted range).
+ * Persists the cogging enable flag, the scale (x10000, signed) and the phase lead (us, 0..COGGING_LEAD_MAX_US).
  */
 void TMC4671::saveCoggingParams(){
 	uint16_t coggingFlash = (cogging_enabled ? 1 : 0);
@@ -262,7 +261,7 @@ void TMC4671::restoreFlash(){
 		this->cogging_scale = 0.0f;
 	}
 
-	// C15: phase lead in us; boards flashed before C15 (no variable / 0xFFFF) keep the default
+	// Phase lead in us; a missing or erased value (0xFFFF) falls back to the default
 	uint16_t lead_flash = 0;
 	if(Flash_Read(flashAddrs.coggingLead, &lead_flash) && lead_flash <= COGGING_LEAD_MAX_US) { // 0xFFFF (erased) is rejected
 		this->cogging_phase_lead_time = (float)lead_flash * 1e-6f;
@@ -1986,12 +1985,13 @@ void TMC4671::applyTorqueWithAnticogging(int16_t power, bool highRate4kHz){
 	// Apply Axis-level force inversion only to incoming game torque, not to internal anticogging torque.
 	int32_t totalPower = conf.invertForce ? -(int32_t)power : (int32_t)power;
 
-	// Anticogging & dynamic speed-dependent ripple compensation
+	// Anti-cogging feedforward:
+	//   T = scale * sum_k G_aa(k*w) * (A0 + delta*S(w)) * sin(k*theta + clip(k*2*pi*w*tau, +-1) + phi)
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
 	if (cogging_enabled) {
 		float pos_f = this->getFilteredPosition();
 
-		// 1. Ultra-fast instantaneous speed estimation (turns/s) from pos_f (0 extra SPI reads)
+		// 1. Speed w (turns/s) from the position difference over the real elapsed time, EMA ~50 Hz
 		const float vel_alpha = highRate4kHz ? 0.075f : 0.25f;
 		uint32_t now_us = micros();
 		uint32_t dt_us = now_us - last_turn_us;
@@ -2007,15 +2007,15 @@ void TMC4671::applyTorqueWithAnticogging(int16_t power, bool highRate4kHz){
 
 		float abs_vel = fabsf(turn_vel_filtered);
 
-		// 2. Bounded RL/PI asymptotic speed factor S(w) = |w| / (|w| + w_c) in [0.0 .. 1.0] computed ONCE outside loop
+		// 2. Ripple speed factor S(w) = |w| / (|w| + w_c)
 		float speed_factor = abs_vel / (abs_vel + COGGING_RIPPLE_CORNER_VEL);
 
-		// 3. Predictive phase-lead pre-factor with per-harmonic ±1.0 rad cap (<90 deg) to prevent over-phasing
+		// 3. Phase lead per order: 2*pi*w*tau (multiplied by k and capped at +-1 rad in the loop)
 		float eff_lead_time = clip<float, float>(this->cogging_phase_lead_time, 0.0f, COGGING_LEAD_MAX_S);
 		float base_angle_rad = pos_f * (2.0f * PI);
 		float lead_rad_per_order = (2.0f * PI) * turn_vel_filtered * eff_lead_time;
 
-		// 4. Fourier synthesis with speed-dependent ripple modulation and ZOH anti-aliasing roll-off
+		// 4. Synthesis; linear fade-out G_aa of harmonics between aa_start and aa_end (ZOH phase inversion)
 		const float aa_start_hz = highRate4kHz ? 600.0f : 200.0f;
 		const float aa_end_hz   = highRate4kHz ? 1000.0f : 350.0f;
 		const float aa_inv_span = 1.0f / (aa_end_hz - aa_start_hz);
@@ -2026,7 +2026,6 @@ void TMC4671::applyTorqueWithAnticogging(int16_t power, bool highRate4kHz){
 				uint16_t order = cogging_harmonics[i].order;
 				float harm_freq_hz = (float)order * abs_vel;
 
-				// Soft anti-aliasing cut-off to prevent ZOH phase inversion at high RPM
 				if (harm_freq_hz < aa_end_hz) {
 					float dyn_amp = base_amp + ((float)cogging_harmonics[i].speed_delta * speed_factor);
 					dyn_amp = clip<float, float>(dyn_amp, 0.0f, base_amp * 3.0f);
@@ -3174,7 +3173,7 @@ void TMC4671::registerCommands(){
 	registerCommand("cogging", TMC4671_commands::cogging, "Get/Set the cogging compensation",CMDFLAG_GET | CMDFLAG_SET);
 	registerCommand("calibrateCogging", TMC4671_commands::calibrateCogging, "Cogging calibration",CMDFLAG_GET);
 	registerCommand("coggingTable", TMC4671_commands::coggingTable, "Get the cogging table, or clear table (set 0)",CMDFLAG_GET | CMDFLAG_SET);
-	registerCommand("coggingScale", TMC4671_commands::coggingScale, "Cogging compensation scale (0-100)",CMDFLAG_GET | CMDFLAG_SET);
+	registerCommand("coggingScale", TMC4671_commands::coggingScale, "Cogging compensation scale (x10000, -15000..15000)",CMDFLAG_GET | CMDFLAG_SET);
 	registerCommand("coggingSpeedP", TMC4671_commands::coggingSpeedP, "Manual speed loop P gain for cogging",CMDFLAG_GET | CMDFLAG_SET);
 	registerCommand("coggingSpeedI", TMC4671_commands::coggingSpeedI, "Manual speed loop I gain for cogging",CMDFLAG_GET | CMDFLAG_SET);
 	registerCommand("coggingLead", TMC4671_commands::coggingLead, "Cogging phase lead time in us (0-2500, 0 = off)",CMDFLAG_GET | CMDFLAG_SET);
@@ -3604,7 +3603,7 @@ CommandStatus TMC4671::command(const ParsedCommand& cmd,std::vector<CommandReply
 		break;
 
 	case TMC4671_commands::coggingLead:
-		// C15: RAM value; stored by "save" (saveFlash) or at the end of a calibration
+		// RAM value; persisted by "save" or at the end of a calibration
 		if (cmd.type == CMDtype::get) {
 			replies.emplace_back((int32_t)roundf(this->cogging_phase_lead_time * 1000000.0f));
 		} else if (cmd.type == CMDtype::set) {

@@ -38,13 +38,7 @@
 #define TMC_THREAD_PRIO 25 		// Must be higher than main thread
 #define TMC_ADCOFFSETFAIL 5000 	// How much offset from 0x7fff to allow before a calibration is failed
 
-#ifdef COGGING_TABLE_FLASH_START_ADDRESS
-// --- Constants for anti-cogging calibration ---
-#define COGGING_CALIB_LUT_RESOLUTION    2880 	// Resolution for legacy protocol communication
-#define COGGING_CALIB_TIME_PER_REV_S    20 	 	// Time in seconds to complete one revolution (20s = 3.0 RPM)
-#define COGGING_CALIB_DFT_HARMONICS      128     // Number of harmonics to analyze during calibration
-#define COGGING_CALIB_ENABLE_ID_DIAG            // Enable Point 1 diagnostic (Id axis analysis)
-#endif
+#include "TMC4671_cogging.h" // Anti-cogging table format and constants
 
 extern SPI_HandleTypeDef HSPIDRV;
 
@@ -75,14 +69,6 @@ extern TIM_HandleTypeDef TIM_CALIBRATION;
 #ifndef TIM_TMC_ARR
 #define TIM_TMC_ARR 250
 #endif
-
-struct Harmonic {
-	float32_t amplitude;   // A_0: Static cogging amplitude at low speed (Iq counts)
-	float32_t phase;       // Phi_0: Static magnetic phase (radians)
-	uint16_t order;        // k: Harmonic spatial order (1..127)
-	int16_t speed_delta;   // Delta A_max: Asymptotic high-speed ripple amplitude delta (Iq counts), uses existing 2B padding
-};
-static_assert(sizeof(Harmonic) == 12, "Harmonic struct must remain 12 bytes to match COGGING_TABLE_SIZE");
 
 enum class TMC_ControlState : uint32_t {uninitialized,waitPower,Shutdown,Running,EncoderInit,EncoderFinished,HardError,OverTemp,IndexSearch,FullCalibration,ExternalEncoderInit,Pidautotune
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
@@ -743,17 +729,12 @@ private:
 	uint8_t spi_buf[5] = {0};
 
 #ifdef COGGING_TABLE_FLASH_START_ADDRESS
-	// Cogging Calibration
+	// Anti-cogging (constants and table format in TMC4671_cogging.h)
 	Harmonic cogging_harmonics[COGGING_HARMONICS_COUNT];
 	bool cogging_enabled = false;
 	float cogging_scale = 0.5f;
-	float cogging_phase_lead_time = 0.0008f; // Predictive phase-lead time (seconds) calibrated on high-speed passes
-	static constexpr float COGGING_LEAD_DEFAULT_S = 0.0008f; // Default when nothing valid is stored
-	static constexpr uint16_t COGGING_LEAD_MIN_US = 0;        // Accepted stored range (0 = lead off, for A/B tests)
-	static constexpr uint16_t COGGING_LEAD_MAX_US = 2500;     // C28: raised from 1500 (runs #8/#9 measured 1.2-1.8 ms)
-	static constexpr float COGGING_LEAD_MAX_S = 0.0025f;
-	void saveCoggingParams(); // Persist enable flag, scale and phase lead (C15)
-	static constexpr float COGGING_RIPPLE_CORNER_VEL = 0.6f; // Corner speed (0.6 turns/s = 36 RPM) for RL/PI asymptotic ripple model
+	float cogging_phase_lead_time = COGGING_LEAD_DEFAULT_S; // tau (s)
+	void saveCoggingParams(); // Persist enable flag, scale and phase lead
 	uint32_t last_turn_us = 0;
 	float last_turn_pos_f = 0.0f;
 	float turn_vel_filtered = 0.0f;

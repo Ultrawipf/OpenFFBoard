@@ -1,8 +1,12 @@
 /*
  * TMC4671_cogging.cpp
  *
- * Dedicated TMC4671CoggingCalibrator class implementing the 8-stage anti-cogging &
- * multi-speed ripple calibration pipeline with immediate hardware E-stop protection.
+ * Offline anti-cogging calibration (TMC4671CoggingCalibrator) and the position / torque helpers it shares
+ * with the run-time feedforward. See doc/cogging_analysis.md for the method.
+ *
+ * Units: angle in turns (theta in [0, 1)), torque in Iq counts, J in Iq/(rad/s^2), B in Iq/(rad/s).
+ * DFT convention: c = (2/N) sum x*cos(k*theta), s = (2/N) sum x*sin(k*theta);
+ *                 x = A*sin(k*theta + phi)  <=>  A = |(c, s)|, phi = atan2(c, s).
  */
 
 #include "TMC4671.h"
@@ -17,33 +21,31 @@
 #include <algorithm>
 
 namespace {
-	constexpr uint32_t REVOLUTION_TIME_MS = COGGING_CALIB_TIME_PER_REV_S * 1500;
+	constexpr uint32_t REVOLUTION_TIME_MS = COGGING_CALIB_TIME_PER_REV_S * 1500; // static pass timeout (1.5 rev)
 	constexpr uint32_t BREAKOUT_STEP_MS = 50;
 	constexpr uint32_t VAL_TOTAL_DURATION_MS = 2500;
-	constexpr uint32_t COGGING_WARMUP_MS = 1500;
+	constexpr uint32_t COGGING_WARMUP_MS = 1500;  // ignored start of the static pass
+	constexpr int COGGING_STEP_COUNT = 8;
 }
 
 // ============================================================================
-// TMC4671 Real-Time Position / Safe Torque Helpers (used by turn() & calibrator)
+// TMC4671 position / torque helpers (calibrator and run-time feedforward)
 // ============================================================================
 
 void TMC4671::applySafeTorque(float torque_cmd) {
-	// Immediate hardware cut-off if E-stop is engaged
 	if (isEmergencyActive()) {
 		disablePowerStage();
 		return;
 	}
 	float totalPower = torque_cmd;
 
-	// Invert torque only when using a reversed external encoder (never apply Axis-only invertForce).
+	// Reversed external encoder: invert the motor torque (Axis invertForce never applies here)
 	if (this->conf.encoderReversed && conf.motconf.enctype == EncoderType_TMC::ext) {
 		totalPower = -totalPower;
 	}
 
-	// Clamp commanded torque to the configured safe driver limit.
 	int16_t pwr = clampTorqueFlux((int32_t)totalPower);
-	// Use zero flux (Id = 0) to ensure measured current is 100% dedicated to torque (Iq)
-	setFluxTorque(0, pwr);
+	setFluxTorque(0, pwr); // Id = 0: all current is torque
 }
 
 float TMC4671::getWrappedError(float target, float actual) {
@@ -69,17 +71,17 @@ float TMC4671::getFilteredPosition() {
 	};
 
 	if (usingExternalEncoder()) {
-		// Use absolute encoder counts modulo CPR so user centering (zeroenc) never shifts cogging phase.
+		// Absolute counts modulo CPR: independent of zeroenc, full resolution
 		return normalizeCounts(drvEncoder->getPosAbs(), drvEncoder->getCpr());
 	}
 	if (conf.motconf.enctype == EncoderType_TMC::abn && abnconf.cpr > 0) {
-		// Read raw 32-bit ABN counter (0x27) to preserve full >16-bit encoder resolution and zeroenc invariance.
+		// Raw 32-bit ABN counter (0x27): > 16-bit resolution, independent of zeroenc
 		uint32_t raw_cnt = readReg(0x27) % abnconf.cpr;
 		float pos_f = ((float)raw_cnt / (float)abnconf.cpr) + ((float)(uint16_t)abnconf.phiMoffset / 65536.0f);
 		return (pos_f >= 1.0f) ? (pos_f - 1.0f) : pos_f;
 	}
 	if (conf.motconf.enctype == EncoderType_TMC::sincos || conf.motconf.enctype == EncoderType_TMC::uvw) {
-		// Read hardware mechanical angle PHI_M_AENC (0x46) so zeroenc on 0x6B never shifts cogging phase.
+		// Hardware mechanical angle PHI_M_AENC (0x46), independent of zeroenc
 		return (float)(uint16_t)(readReg(0x46) & 0xffff) / 65536.0f;
 	}
 	if (conf.motconf.enctype == EncoderType_TMC::hall) {
@@ -94,7 +96,7 @@ void TMC4671::handleStateCoggingCalibration() {
 }
 
 // ============================================================================
-// TMC4671CoggingCalibrator: Shared Utilities & Immediate E-Stop Guards
+// Logging and safety
 // ============================================================================
 
 void TMC4671CoggingCalibrator::broadcastLog(int val, const char* format, ...) {
@@ -107,17 +109,13 @@ void TMC4671CoggingCalibrator::broadcastLog(int val, const char* format, ...) {
 	int len = vsnprintf(buf + 2, (size_t)msg_cap, format, args);
 	va_end(args);
 	if (len < 0) return;
-	// vsnprintf returns the untruncated length: clamp it, otherwise the suffix write runs out of bounds.
+	// vsnprintf returns the untruncated length: clamp before writing the suffix
 	if (len > msg_cap - 1) len = msg_cap - 1;
 	snprintf(buf + 2 + len, sizeof(buf) - (size_t)len - 2, "\",%d)", val);
 	tmc.broadcastCommandReply(CommandReply(std::string(buf)), (uint32_t)TMC4671::TMC4671_commands::calibrateCogging, CMDtype::get);
 }
 
-// C27: console layout
-//   "== STEP n/8  Title =="     one header per pipeline step
-//   "   detail"                 indented detail lines (3 spaces), "   -> result" for the step outcome
-//   "   ! warning"              anomalies
-static constexpr int COGGING_STEP_COUNT = 8;
+// Console layout: "== STEP n/8  Title ==", "-- n.m sub-step", "   detail", "   -> result", "   ! warning"
 
 void TMC4671CoggingCalibrator::logStep(int n, const char* title, const char* fmt, ...) {
 	char extra[96] = {0};
@@ -159,7 +157,6 @@ void TMC4671CoggingCalibrator::logSummary() {
 
 bool TMC4671CoggingCalibrator::isEstopActive() {
 	if (tmc.isEmergencyActive()) return true;
-	// Immediately abort calibration if brake resistor over-on fault occurred.
 	if (brake_failure) {
 		tmc.emergencyStop(false);
 		return true;
@@ -172,7 +169,7 @@ bool TMC4671CoggingCalibrator::isEstopActive() {
 		return true;
 	}
 #endif
-	// Poll external hardware E-stop on TMC4671 ENABLE_IN pin (0x76 bit 15) every 50ms when DRV_ENABLE is high.
+	// TMC4671 ENABLE_IN (0x76 bit 15), polled every 50 ms
 	uint32_t now_tick = HAL_GetTick();
 	if (tmc.hasPower() && (now_tick - last_en_check_tick >= 50)) {
 		last_en_check_tick = now_tick;
@@ -195,7 +192,7 @@ bool TMC4671CoggingCalibrator::safeDelay(uint32_t ms) {
 
 void TMC4671CoggingCalibrator::waitNextTick(uint32_t next_tick) {
 #ifdef TIM_TMC
-	// Wait for TIM_TMC tick notification with a bounded timeout to prevent watchdog deadlock.
+	// Timer notification with a 50 ms timeout (never blocks the watchdog)
 	if (tmc.usingExternalEncoder() && tmc.externalEncoderTimer != nullptr && tmc.calibTicksTarget > 0) {
 		tmc.WaitForNotification(50);
 		return;
@@ -211,7 +208,7 @@ void TMC4671CoggingCalibrator::waitNextTick(uint32_t next_tick) {
 }
 
 // ============================================================================
-// Step 0 (Offline Debug): Simulation DFT when unpowered
+// No power: synthetic DFT (H13 + H36) to exercise the table path
 // ============================================================================
 
 void TMC4671CoggingCalibrator::runSimulationDft(CoggingDftBuffers& buf) {
@@ -225,7 +222,7 @@ void TMC4671CoggingCalibrator::runSimulationDft(CoggingDftBuffers& buf) {
 #ifdef COGGING_CALIB_ENABLE_ID_DIAG
 		float id = 100.0f;
 #endif
-		// Compute 24-bit FPU trigonometric seed to avoid table interpolation error accumulation across 127 harmonics.
+		// Exact sin/cos seed, then angle addition: (c,s)_{k+1} = (c,s)_k rotated by theta
 		float s1 = sinf(angle_rad);
 		float c1 = cosf(angle_rad);
 
@@ -247,7 +244,7 @@ void TMC4671CoggingCalibrator::runSimulationDft(CoggingDftBuffers& buf) {
 }
 
 // ============================================================================
-// Step 1/4: Encoder Physical Resolution Identification & Dynamic Decimation
+// Step 1: encoder resolution and control decimation
 // ============================================================================
 
 bool TMC4671CoggingCalibrator::identifyEncoder(CoggingEncoderProfile& enc, const char** err) {
@@ -286,7 +283,7 @@ bool TMC4671CoggingCalibrator::identifyEncoder(CoggingEncoderProfile& enc, const
 		enc_perf = "Medium-Res";
 	}
 
-	// Guarantee >= 4 physical encoder ticks per PID/acceleration step
+	// decimation = ceil(4 * f_loop / (CPR * rpm/60)): >= 4 counts per control step at calib_rpm
 	float ticks_per_sec = (float)enc_cpr * (enc.calib_rpm / 60.0f);
 	if (ticks_per_sec > 1.0f) {
 		uint32_t needed_decim = (uint32_t)ceilf((4.0f * enc.base_loop_hz) / ticks_per_sec);
@@ -306,7 +303,7 @@ bool TMC4671CoggingCalibrator::identifyEncoder(CoggingEncoderProfile& enc, const
 }
 
 // ============================================================================
-// Step 2/4: Physical System Identification (Breakout, Differential Inertia, 2-Speed Friction)
+// Step 2: system identification  T = J*alpha + B*w + Tc*sign(w)
 // ============================================================================
 
 bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, const char** err) {
@@ -326,7 +323,7 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 		return true;
 	}
 
-	// --- Step 2.1: Fine static friction (Breakout) ---
+	// 2.1 Breakout: fine torque ramp until the rotor moves 0.005 rev
 	float start_pos = tmc.getAbsolutePosition();
 	float tuning_torque = starting_torque;
 	bool friction_broken = false;
@@ -352,14 +349,14 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	float dt_sec = (float)enc.base_period_us / 1000000.0f;
 	float kp_sector = clip<float, float>(breakout_torque * 12.0f, 1500.0f, 30000.0f);
 
-	// Provisional friction prior to cascade tuning
+	// Provisional friction until step 2.3
 	sysid.dynamic_friction = clip<float, float>(breakout_torque * 0.7f, 20.0f, sysid.max_test_torque * 0.7f);
 	sysid.B_phys = 0.0f;
 
-	// --- Step 2.2: Provisional Differential Inertia J in the angle domain (rolling start, Action 1 / R5) ---
-	// Two torques T1 < T2 per direction starting from the same rolling speed & angle over the same angular window d_theta.
-	// Generalized energy balance: J = (2*(T2 - T1)*d_theta - B*(Wv2 - Wv1)) / ((w2_out^2 - w2_in^2) - (w1_out^2 - w1_in^2)).
-	// Cogging work cancels in (T2 - T1) because both pulses traverse the exact same angular window.
+	// 2.2 Inertia, differential energy balance over the same angular window d_theta (rolling start):
+	//   T*d_theta - B*W_v - W_cog - Tc*d_theta = J/2 * (w_out^2 - w_in^2),   W_v = integral(w dtheta)
+	//   pulse 2 - pulse 1: J = (2*(T2 - T1)*d_theta - B*(W_v2 - W_v1)) / (dw2^2 - dw1^2)
+	// Tc and the cogging work cancel because both pulses cross the same angles.
 	broadcastLog(0, "-- 2.2 Inertia J  (differential pulses, same angle)");
 	float t1_min = std::min<float>(breakout_torque * 1.6f, sysid.max_test_torque * 0.45f);
 	float t1_torque = clip<float, float>(sysid.dynamic_friction + 400.0f, t1_min, sysid.max_test_torque * 0.45f);
@@ -369,12 +366,12 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	float cog_period = 1.0f / (float)pole_pairs;
 	float d_theta_turns = 0.12f;
 	float d_theta_rad = d_theta_turns * 2.0f * PI;
-	const float roll_vel_turns = 10.0f / 60.0f; // 10 RPM rolling start (above stiction)
-	const float omega_max_rad = (300.0f / 60.0f) * 2.0f * PI; // 300 RPM overspeed safety limit (R5)
-	const float j_exit_max_rad = (90.0f / 60.0f) * 2.0f * PI; // C4: target max exit speed of the J pulses
+	const float roll_vel_turns = 10.0f / 60.0f;                 // rolling start above stiction
+	const float omega_max_rad = (300.0f / 60.0f) * 2.0f * PI;  // overspeed abort
+	const float j_exit_max_rad = (90.0f / 60.0f) * 2.0f * PI;  // above: viscous work dominates, retry lower
 	const float kv_roll = clip<float, float>(kp_sector * 0.08f, 50.0f, 3000.0f);
 
-	// Least-squares linear slope estimator over the last ~2 ms (max 16 samples at up to 8 kHz) — zero EMA lag (R5)
+	// Speed = least-squares slope of position over the last ~2 ms (no filter lag)
 	constexpr int LS_MAX_N = 16;
 	const int ls_n = clip<int, int>((int)roundf(2000.0f / (float)enc.base_period_us), 4, LS_MAX_N);
 	auto computeLsSlopeRad = [&](const float* pos_ring, const float* t_ring, int count, int head) -> float {
@@ -417,7 +414,7 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 		for (int p_idx = 0; p_idx < 2 && !isEstopActive() && tmc.hasPower(); p_idx++) {
 			int t2_retries = 0;
 			while (true) {
-				// Return to base_angle so both pulses traverse the exact same cogging window
+				// Back to base_angle: both pulses must cross the same angles
 				uint32_t ret_start = HAL_GetTick();
 				float ret_pos = tmc.getAbsolutePosition();
 				float prev_ret_p = ret_pos;
@@ -441,7 +438,7 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 				if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 				if (!safeDelay(120)) { *err = "Abort: Emergency stop engaged"; return false; }
 
-				// Rolling start (R5): P + velocity-damping loop until measured speed is within +-10% of roll_vel_turns for 50 ms
+				// Rolling start: P + damping until |w - w_roll| < 10 % for 50 ms
 				float pos_ring[LS_MAX_N] = {0.0f};
 				float t_ring[LS_MAX_N] = {0.0f};
 				int ring_head = 0, ring_cnt = 0;
@@ -489,11 +486,11 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 				}
 				if (isEstopActive()) { tmc.stopCalibTimers(); tmc.applySafeTorque(0); *err = "Abort: Emergency stop engaged"; return false; }
 
-				// Entry speed measured with the exact same 2 ms LS slope estimator as exit speed
+				// Entry speed with the same estimator as the exit speed
 				float w_in_rad = fabsf(computeLsSlopeRad(pos_ring, t_ring, ring_cnt, ring_head));
 				if (w_in_rad < 0.2f) w_in_rad = roll_vel_turns * 2.0f * PI;
 
-				// Apply constant torque pulse over d_theta_turns and measure exit velocity (with omega_max guard)
+				// Constant torque over d_theta; accumulate W_v = integral(w dtheta)
 				float pulse_start_pos = tmc.getAbsolutePosition();
 				float prev_p = pulse_start_pos;
 				uint32_t pulse_start_us = micros();
@@ -530,7 +527,7 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 				}
 				float w_exit_rad = fabsf(computeLsSlopeRad(pos_ring, t_ring, ring_cnt, ring_head));
 
-				// R5: Active braking with velocity loop until |w| < roll_vel_turns (limited to 0.6 * max_test_torque)
+				// Active braking until |w| < w_roll
 				uint32_t brake_start_ms = HAL_GetTick();
 				while ((HAL_GetTick() - brake_start_ms) < 800 && !isEstopActive() && tmc.hasPower()) {
 					next_tick += enc.base_period_us;
@@ -552,9 +549,7 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 				tmc.applySafeTorque(0);
 				if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
-				// R5: If T2 aborted on omega_max, retry with T2 <- 0.7 * T2 (keeping T2 - T1 >= 300).
-				// C4: also retry (x0.75) when T2 reached the window but exited above 90 RPM: the viscous work then
-				// dominates the energy balance (5th run: 57 % of the net torque) and J varies +-13 % between runs.
+				// T2 too strong (overspeed, or exit > 90 RPM where B*W_v dominates): retry lower, keep T2 - T1 >= 300
 				const bool too_fast = reached && !overspeed && (w_exit_rad > j_exit_max_rad);
 				if ((overspeed || too_fast) && p_idx == 1 && t2_retries < 3) {
 					float reduced_t2 = pulse_torques[1] * (overspeed ? 0.7f : 0.75f);
@@ -596,7 +591,10 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 
 	sysid.J_phys = j_sum / (float)j_valid_cnt;
 
-	// Helper lambda to tune cascade gains from current (J_phys, B_phys)
+	// 2.4 Cascade pole placement, turn units (J_t = 2*pi*J, B_t = 2*pi*B), w_n = 2*pi*f_bw:
+	//   Kp = 1.6 w_n^2 J_t,  Kv = 2.2 w_n J_t - B_t,  Ki = 0.15 w_n^3 J_t
+	//   -> s^3 + 2.2 w_n s^2 + 1.6 w_n^2 s + 0.15 w_n^3: slow real pole ~0.11 w_n, pair ~(1.05 +- 0.53j) w_n.
+	// Discrete limits: Kp <= 0.25 J_t/dt^2, Kv <= 0.35 J_t/dt. Velocity EMA at 3*f_bw.
 	auto tuneCascade = [&](float& out_f_bw) {
 		float J_scaled_local = sysid.J_phys * 100.0f;
 		float J_turns = 2.0f * PI * sysid.J_phys;
@@ -619,12 +617,13 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	float f_bw = 10.0f;
 	tuneCascade(f_bw);
 
-	// --- Step 2.3: Steady-state friction separation with tuned cascade (>= 1 s settling, FWD + BWD, Action 2 / R9) ---
+	// 2.3 Friction: steady-state torque at 15 and 45 RPM, FWD and BWD averaged (cancels position-dependent torque)
+	//   B = (T45 - T15) / (w45 - w15),  Tc = T15 - B*w15
 	broadcastLog(0, "-- 2.3 Friction  (15 and 45 RPM, FWD+BWD)");
 	float mean_trq_speeds[2] = {0.0f, 0.0f};
 	float mean_trq_dir[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
 	constexpr float test_rpms[2] = {15.0f, 45.0f};
-	// Measure over an integer number of pole-pair periods (~0.25 rev) after >= 1.0 s settling
+	// Window: integer number of pole-pair periods (~0.25 rev) after 1 s settling
 	int fric_periods = std::max<int>(1, (int)roundf(0.25f / cog_period));
 	float fric_span_turns = clip<float, float>((float)fric_periods * cog_period, 0.15f, 0.50f);
 
@@ -705,7 +704,7 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	broadcastLog(0, "   T@15 %.0f  T@45 %.0f  ->  Tc %.0f  B %.2f  (asym %.0f / %.0f)",
 		mean_trq_speeds[0], mean_trq_speeds[1], sysid.dynamic_friction, sysid.B_phys, asym_15, asym_45);
 
-	// Refine J_phys using the newly identified steady-state B_phys on the saved differential pulse work (R5 generalized energy balance)
+	// Refine J with the measured B (viscous work term of the energy balance)
 	float j_ref_sum = 0.0f;
 	int j_ref_cnt = 0;
 	float max_viscous_ratio = 0.0f;
@@ -735,8 +734,7 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 	}
 	float J_scaled = sysid.J_phys * 100.0f;
 
-	// --- Step 2.4: Final Cascade Pole Placement (Kp, Kv, Ki) with refined J_phys & B_phys ---
-	tuneCascade(f_bw);
+	tuneCascade(f_bw); // final gains with refined J and B
 
 	logResult("J %.1f  B %.1f  bw %.1f Hz  |  cascade Kp %.0f  Kv %.1f  Ki %.0f",
 		J_scaled, B_scaled, f_bw, sysid.ctrl.Kp, sysid.ctrl.Kv, sysid.ctrl.Ki);
@@ -744,7 +742,7 @@ bool TMC4671CoggingCalibrator::runSysId(const CoggingEncoderProfile& enc, Coggin
 }
 
 // ============================================================================
-// Step 2.5: Stability Validation Rotation
+// Step 3: tracking validation at calib_rpm (abort above 5 deg)
 // ============================================================================
 
 bool TMC4671CoggingCalibrator::validateTracking(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, char* errBuf, size_t errBufSize, const char** err) {
@@ -799,7 +797,10 @@ bool TMC4671CoggingCalibrator::validateTracking(const CoggingEncoderProfile& enc
 }
 
 // ============================================================================
-// Step 3/4: Tier 0 Static Cogging DFT (Separated FWD/BWD + Causal Inertia)
+// Step 4: static cogging table at calib_rpm (1 rev FWD + 1 rev BWD)
+//   Cascade torque minus inertia: -T_cog(theta) = u_aligned - J*alpha - T_friction
+//   alpha is even in w (same spatial sign FWD and BWD), so it is subtracted, not averaged out;
+//   friction is odd in w and cancels in the complex FWD/BWD average.
 // ============================================================================
 
 bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, CoggingDftBuffers& buf, const char** err) {
@@ -852,7 +853,6 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 
 				if (dec_cnt % enc.decimation_ratio == 0) {
 					float error = tmc.getWrappedError(target_pos_f, actual_pos_f);
-					// Compute forward displacement (actual - prev) so velocity damping and inertia have correct sign.
 					float delta_pos = tmc.getWrappedError(actual_pos_f, prev_actual_pos_f);
 					float current_vel_turns = delta_pos / enc.dt_decimated;
 					float current_accel_rad = ((current_vel_turns - prev_vel_turns) / enc.dt_decimated) * 2.0f * PI;
@@ -867,7 +867,7 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 					prev_iq_cmd = iq_cmd;
 					iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
-					// ZOH double-integrator alignment: backward second difference responds to 0.5*(u[n-1] + u[n-2]).
+					// ZOH double integrator: p[n] - 2p[n-1] + p[n-2] responds to 0.5*(u[n-1] + u[n-2])
 					iq_mag_raw = 0.5f * (prev_iq_cmd + prev2_iq_cmd) - iq_inertia;
 
 					if (HAL_GetTick() - tmc.calibStartTime > COGGING_WARMUP_MS) {
@@ -884,7 +884,7 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 #ifdef COGGING_CALIB_ENABLE_ID_DIAG
 					float id = (float)tmc.getActualFlux();
 #endif
-					// Compute 24-bit FPU trigonometric seed to preserve full 22-bit encoder precision up to H127.
+					// Exact sin/cos seed (full encoder precision up to H127), then angle addition
 					float angle_rad = actual_pos_f * (2.0f * PI);
 					float s1 = sinf(angle_rad);
 					float c1 = cosf(angle_rad);
@@ -923,7 +923,7 @@ bool TMC4671CoggingCalibrator::acquireTier0Dft(const CoggingEncoderProfile& enc,
 }
 
 // ============================================================================
-// Step 4/8 (4.1): Harmonics Extraction & Electrical/Mechanical Diagnostics
+// Step 4.1: harmonic extraction (top COGGING_HARMONICS_COUNT orders, k >= 4)
 // ============================================================================
 
 bool TMC4671CoggingCalibrator::extractHarmonics(const CoggingDftBuffers& buf, int& main_h, uint16_t& max_order, const char** err) {
@@ -944,7 +944,7 @@ bool TMC4671CoggingCalibrator::extractHarmonics(const CoggingDftBuffers& buf, in
 		float norm_f = 2.0f / (float)buf.fwd_samples;
 		float norm_b = 2.0f / (float)buf.bwd_samples;
 		for (int k = 1; k < COGGING_CALIB_DFT_HARMONICS; k++) {
-			// Action 10: complex FWD/BWD averaging cancels direction-dependent position friction
+			// Complex FWD/BWD average: direction-dependent (friction) terms cancel
 			float re_avg = 0.5f * (buf.iq_fwd_cos[k] * norm_f + buf.iq_acc_cos[k] * norm_b);
 			float im_avg = 0.5f * (buf.iq_fwd_sin[k] * norm_f + buf.iq_acc_sin[k] * norm_b);
 			candidates[k].mag = sqrtf(re_avg * re_avg + im_avg * im_avg);
@@ -964,13 +964,11 @@ bool TMC4671CoggingCalibrator::extractHarmonics(const CoggingDftBuffers& buf, in
 	if (candidates[1].mag > 5000.0f) {
 		broadcastLog(0, "   ! high eccentricity (H1 %.0f)", candidates[1].mag);
 	}
-	// C6: Diagnostic log of low-order amplitudes H1-H7 (FWD/BWD complex average)
 	broadcastLog(0, "   low orders  H1 %.1f  H2 %.1f  H3 %.1f  H4 %.1f  H5 %.1f  H6 %.1f  H7 %.1f",
 		candidates[1].mag, candidates[2].mag, candidates[3].mag, candidates[4].mag,
 		candidates[5].mag, candidates[6].mag, candidates[7].mag);
 
-	// C9: constant lower bound. The bound only serves to reject H1-H3 (eccentricity, or wheel imbalance if calibrated with a wheel);
-	// clip(P, 4, 11) gave no benefit for high pole counts (electrical ripple starts at H=P anyway).
+	// k >= 4 rejects H1-H3 (eccentricity, wheel imbalance)
 	const int k_min = 4;
 	broadcastLog(0, "   top %d harmonics, order >= %d (pole pairs %u)", COGGING_HARMONICS_COUNT, k_min, tmc.conf.motconf.pole_pairs);
 	memset(tmc.cogging_harmonics, 0, sizeof(tmc.cogging_harmonics));
@@ -1008,8 +1006,7 @@ bool TMC4671CoggingCalibrator::extractHarmonics(const CoggingDftBuffers& buf, in
 	main_h = -1;
 	float max_amp = 0.0f;
 	max_order = 1;
-	// C7: main_h is always a cogging order (k >= 4), independently of k_min, so the speed tiers,
-	// tau_lead and the scale projection never run on eccentricity / wheel imbalance (H1, H2).
+	// Main harmonic: largest amplitude with k >= 4 (reference for scale, lead and tiers)
 	const uint16_t main_h_min_order = 4;
 	for (int n = 0; n < COGGING_HARMONICS_COUNT; n++) {
 		if (tmc.cogging_harmonics[n].order >= main_h_min_order && tmc.cogging_harmonics[n].amplitude > max_amp) {
@@ -1029,7 +1026,7 @@ bool TMC4671CoggingCalibrator::extractHarmonics(const CoggingDftBuffers& buf, in
 }
 
 // ============================================================================
-// C12/C13: Stabilized pass (shared by Step 5 scale fit, Step 6 S3 lead and Step 7 speed tiers)
+// Stabilized pass (steps 5, 6 and 7)
 // ============================================================================
 
 void TMC4671CoggingCalibrator::initPassContext(const CoggingEncoderProfile& enc, const CoggingSysIdResult& sysid, int main_h, CoggingPassContext& ctx) {
@@ -1037,7 +1034,7 @@ void TMC4671CoggingCalibrator::initPassContext(const CoggingEncoderProfile& enc,
 	for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 		sum_amp += tmc.cogging_harmonics[i].amplitude;
 	}
-	// Acceleration limit: J*a uses at most 30 % of the torque budget left after friction and full table
+	// Ramp acceleration cap: J*a <= 30 % of the torque left after friction and the full table
 	const float torque_margin_budget = sysid.max_test_torque * 0.85f;
 	const float static_demand = sysid.dynamic_friction + sum_amp;
 	const float accel_budget = std::max<float>(0.0f, torque_margin_budget - static_demand);
@@ -1050,35 +1047,30 @@ void TMC4671CoggingCalibrator::initPassContext(const CoggingEncoderProfile& enc,
 	ctx.main_order = (main_h >= 0) ? (float)tmc.cogging_harmonics[main_h].order : 1.0f;
 }
 
-// C12: identical start/stop history for every pass (FWD and BWD alike):
-//   HOLD (standstill under position control) -> RAMP (limited acceleration + inertia feedforward)
-//   -> SETTLE (until mean tracking and velocity errors are stable) -> MEASURE (revs of measured angle)
-//   -> RAMP DOWN -> HOLD -> torque off.
-// Replaces the velocity step (ctrl.reset(v_target) on a motor at rest, near-saturated Kv*v kick), the fixed
-// 600 ms warm-up and the uncontrolled 150 ms coast between passes (2nd run: BWD-only anomaly at 30/90 RPM).
-// C12b: every threshold = max(reference-rig value, adaptive term), see doc §11.12.5. On the reference rig
-// (4,194,304 CPR, 4 kHz, no stale samples, J ~ 375, H36 ~ 14.3) every max() returns the reference value.
-// C13: also used by calibrateScale() (doc §11.13), which only needs the main-harmonic residual r = u - J*alpha.
+// Same history for every pass, FWD or BWD:
+//   HOLD (standstill) -> RAMP (jerk-limited S-curve, J*a feedforward) -> SETTLE (mean errors stable)
+//   -> MEASURE (revs of measured angle, DFT of u, alpha and r = u - J*alpha) -> RAMP DOWN -> HOLD.
+// Thresholds = max(reference value, adaptive term from encoder refresh, residual ripple and loop gains).
 bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, CoggingPassContext& ctx,
 	float signed_vel, float revs, float ff_scale, float lead_s, int main_h, CoggingPassDft& dft, CoggingPassStats& st, const char** err) {
 	memset(&dft, 0, sizeof(dft));
 	st = CoggingPassStats();
 
 	enum class PassPhase : uint8_t { HoldStart, Ramp, Settle, Measure, RampDown, HoldEnd, Done };
-	const float ramp_time_s = 0.3f;                          // nominal 0 -> v_target ramp duration
-	const float hold_still_vel_ref = 0.5f / 60.0f;           // reference standstill threshold: 0.5 RPM (turns/s)
+	const float ramp_time_s = 0.3f;                 // nominal 0 -> v_target duration
+	const float hold_still_vel_ref = 0.5f / 60.0f;  // standstill: 0.5 RPM
 	const uint32_t hold_ok_ms_ref = 100, hold_timeout_ms_ref = 1500;
-	const float settle_err_ref = 0.1f / 360.0f;              // reference |mean position error|: 0.1 deg
-	const float settle_vel_rel_ref = 0.05f;                  // reference |mean velocity error|: 5 % of v_target
-	const float settle_vel_rel_max = 0.25f;                  // cap on the adaptive velocity tolerance
-	const float settle_err_max = 2.0f / 360.0f;              // cap on the adaptive position tolerance: 2 deg
+	const float settle_err_ref = 0.1f / 360.0f;     // |mean position error| < 0.1 deg
+	const float settle_vel_rel_ref = 0.05f;         // |mean velocity error| < 5 % of v_target
+	const float settle_vel_rel_max = 0.25f;
+	const float settle_err_max = 2.0f / 360.0f;
 	const uint32_t settle_min_ms_ref = 300, settle_ok_ms_ref = 200, settle_timeout_ms_ref = 3000;
-	const float settle_min_ms_per_tps = 200.0f;              // C17: extra minimum settle per turn/s (90 RPM: 600 ms, 10 RPM: 333 ms)
-	const float ramp_accel_cap = 2.0f;                       // C17: absolute ramp acceleration cap (turns/s^2)
-	const float ramp_jerk_time_s = 0.1f;                     // C17: acceleration rise/fall time of the S-curve
+	const float settle_min_ms_per_tps = 200.0f;     // + 200 ms per turn/s (90 RPM: 600 ms)
+	const float ramp_accel_cap = 2.0f;              // turns/s^2
+	const float ramp_jerk_time_s = 0.1f;            // acceleration rise/fall time
 	const uint32_t settle_timeout_cap_ms = 10000;
-	const float settle_ema_tau_ref = 0.1f;                   // reference settle EMA (averages cogging ripple)
-	const float hold_ema_tau_ref = 0.02f;                    // reference hold EMA
+	const float settle_ema_tau_ref = 0.1f;          // settle EMA (averages cogging ripple)
+	const float hold_ema_tau_ref = 0.02f;
 	const float count_turns = 1.0f / (float)std::max<uint32_t>(1, enc.physical_cpr);
 	const float J_safe = std::max<float>(1e-4f, sysid.J_phys);
 	const float tier_dt_sec = (float)enc.base_period_us / 1000000.0f;
@@ -1086,24 +1078,19 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 	const float dir_sign = (signed_vel >= 0.0f) ? 1.0f : -1.0f;
 	if (v_target < 1e-4f) return true;
 
-	// Ramp acceleration (turns/s^2): nominal ramp time, capped by the torque budget, floored at a 2 s ramp
+	// Ramp acceleration: v/0.3 s, capped by the torque budget and 2 turns/s^2, floored at a 2 s ramp.
+	// Jerk-limited so the J*a feedforward never steps.
 	float a_ramp = v_target / ramp_time_s;
 	if (ctx.a_torque_turns > 0.0f) a_ramp = std::min<float>(a_ramp, ctx.a_torque_turns);
-	// C17: absolute acceleration cap (5th run: 5 tr/s^2 to 90 RPM gave a visible jolt). Only the fast tiers are
-	// affected: 10/15/30 RPM keep v/0.3 s (0.56/0.83/1.67 tr/s^2).
 	a_ramp = std::min<float>(a_ramp, ramp_accel_cap);
 	a_ramp = std::max<float>(a_ramp, v_target / 2.0f);
-	// C17: jerk-limited (S-curve) ramp: the acceleration, hence the inertia feedforward J*a, rises and falls
-	// over ramp_jerk_time_s instead of stepping. Without this, J*2*pi*a (~78 Iq at 90 RPM) was applied and
-	// removed in one sample at both ends of the ramp.
 	const float j_ramp = a_ramp / ramp_jerk_time_s;
 	float a_mag = 0.0f; // current |a_ref| during Ramp / RampDown
-	// C17: minimum settle time grows with speed (faster tiers carry more ramp energy / ripple), see doc §11.15
 	const uint32_t settle_min_ms = settle_min_ms_ref + (uint32_t)(settle_min_ms_per_tps * v_target);
-	const float v_coulomb_eps = 0.5f / 60.0f;                // Coulomb feedforward blended in below 0.5 RPM
-	const float meas_timeout_ms = 2000.0f * revs / v_target + 2000.0f; // 2x nominal duration + 2 s (as before)
+	const float v_coulomb_eps = 0.5f / 60.0f;       // Coulomb feedforward blended in below 0.5 RPM
+	const float meas_timeout_ms = 2000.0f * revs / v_target + 2000.0f;
 
-	// C12b: hold thresholds (from the encoder update period known at pass start)
+	// Hold thresholds from the encoder refresh period known at pass start
 	const float hold_tau = std::max<float>(hold_ema_tau_ref, 4.0f * ctx.enc_update_s);
 	const float hold_still_vel = std::max<float>(hold_still_vel_ref, 3.0f * count_turns / hold_tau);
 	const uint32_t hold_ok_ms = std::max<uint32_t>(hold_ok_ms_ref, (uint32_t)(5000.0f * hold_tau));
@@ -1117,7 +1104,7 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 	const uint32_t pass_timeout_ms = 2 * hold_timeout_ms + settle_timeout_cap_ms + (uint32_t)meas_timeout_ms
 		+ (uint32_t)(2000.0f * (v_target / a_ramp)) + 2000;
 
-	// C12b: live encoder update-period estimate (fresh-sample ratio while >= 2 counts per PID step)
+	// Encoder refresh period = dt / (share of control steps with a new count), while >= 2 counts per step
 	uint32_t enc_n_tot = 0, enc_n_fresh = 0;
 	auto estimateEncUpdate = [&]() {
 		if (enc_n_tot < 50) return;
@@ -1125,20 +1112,19 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 		ctx.enc_update_s = clip<float, float>(enc.dt_decimated / std::max<float>(fresh, 1.0f / 16.0f),
 			enc.dt_decimated, 16.0f * enc.dt_decimated);
 	};
-	// C12b: settle thresholds, computed once at Settle entry (encoder estimate refined during the ramp)
+	// Settle thresholds, computed at Settle entry:
+	//   residual cogging position ripple x_cog = 0.5*A / max(Kp, Kv*w_cog, J_t*w_cog^2)
+	//   stale-encoder sawtooth x_enc = v * (T_enc - dt), both attenuated by the settle EMA
 	auto computeSettleThresholds = [&]() {
 		estimateEncUpdate();
 		settle_tau = std::max<float>(settle_ema_tau_ref, 8.0f * ctx.enc_update_s);
 		const float w_tau = 2.0f * PI * settle_tau;
-		// Residual cogging ripple through the closed loop (main harmonic, 50 % of A0 assumed left after the
-		// feedforward). Disturbance stiffness ~ max(Kp, Kv*w, J*w^2) in Iq/turn.
 		const float f_cog = ctx.main_order * v_target;
 		const float w_cog = 2.0f * PI * f_cog;
 		const float k_dist = std::max<float>(sysid.ctrl.Kp,
 			std::max<float>(sysid.ctrl.Kv * w_cog, J_safe * 2.0f * PI * w_cog * w_cog));
 		const float x_cog = (k_dist > 1e-3f) ? (0.5f * ctx.main_amp / k_dist) : 0.0f;
 		const float g_cog = 1.0f / sqrtf(1.0f + (w_tau * f_cog) * (w_tau * f_cog));
-		// Stale-encoder sawtooth: peak v*(Te - T_pid) at 1/Te, attenuated by the EMA
 		const float f_enc = 1.0f / std::max<float>(1e-6f, ctx.enc_update_s);
 		const float g_enc = 1.0f / sqrtf(1.0f + (w_tau * f_enc) * (w_tau * f_enc));
 		const float x_enc = v_target * std::max<float>(0.0f, ctx.enc_update_s - enc.dt_decimated);
@@ -1186,7 +1172,7 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 	bool last_dpos_zero = false;
 	float pass_err_max = 0.0f, pass_iq_max = 0.0f;
 	uint32_t pass_stale_cnt = 0;
-	// C18: loop timing jitter (real micros() period) and double-length encoder steps during Measure
+	// Loop timing statistics during Measure
 	uint32_t last_loop_us = 0;
 	float dt_dev_sq_sum = 0.0f, dt_max_us = 0.0f;
 	uint32_t dt_n = 0, dbl_cnt = 0, dbl_n = 0, dt_back_cnt = 0;
@@ -1198,12 +1184,11 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 		uint32_t now_ms = HAL_GetTick();
 		uint32_t phase_ms = now_ms - t_phase_start;
 
-		// Reference generator (velocity profile) for the current phase
+		// Velocity reference
 		switch (phase) {
 		case PassPhase::Ramp:
 		case PassPhase::RampDown: {
-			// C17: S-curve on |v|. Remaining speed change dv_rem; the acceleration starts falling (slope -j)
-			// as soon as the speed still gained while it decays to 0 (a^2 / 2j) reaches dv_rem.
+			// S-curve on |v|: start decreasing a when the speed gained while a decays to 0 (a^2 / 2j) reaches dv_rem
 			const bool up = (phase == PassPhase::Ramp);
 			float v_mag = v_ref * dir_sign;
 			float dv_rem = up ? (v_target - v_mag) : v_mag;
@@ -1212,7 +1197,7 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 			} else {
 				a_mag = std::min<float>(a_ramp, a_mag + j_ramp * tier_dt_sec);
 			}
-			// Guarantee progress near the end so the ramp cannot stall at a ~0 acceleration
+			// Minimum step so the ramp cannot stall at a ~ 0
 			float step = std::max<float>(a_mag, 0.02f * a_ramp) * tier_dt_sec;
 			v_mag += up ? step : -step;
 			a_ref = (up ? dir_sign : -dir_sign) * a_mag;
@@ -1244,13 +1229,12 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 
 		float actual_pos_f = tmc.getFilteredPosition();
 		if (dec_cnt % enc.decimation_ratio == 0) {
-			// Nominal dt on purpose (C23 reverted): the encoder is sampled on the TIM_TMC tick, not when this loop
-			// wakes up. Run #7 shows dtJit ~99 us RMS but DblStep 0.2%: position steps stay regular, so dividing
-			// them by the loop wake-up period would inject the scheduling jitter into velocity and acceleration.
+			// Nominal dt on purpose: positions are sampled on the timer tick and stay regular, while the loop
+			// wake-up jitters (~100 us); dividing by the wake-up period would inject that jitter into w and alpha.
 			const float dt_dec = enc.dt_decimated;
 
 			float pos_err = tmc.getWrappedError(target_pos_f, actual_pos_f);
-			// Forward displacement (actual - prev) so high-speed velocity damping stays stabilizing.
+			// w = dp/dt, alpha = 2*pi * dw/dt (rad/s^2)
 			float dpos = tmc.getWrappedError(actual_pos_f, prev_pos_f);
 			last_pos_err = pos_err;
 			last_dpos_zero = (dpos == 0.0f);
@@ -1260,13 +1244,13 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 			prev_pos_f = actual_pos_f;
 			prev_vel = cur_vel;
 
-			// C12b: encoder freshness statistics, only while moving >= 2 counts per PID step
+			// Encoder freshness, only while moving >= 2 counts per step
 			if (fabsf(v_ref) * dt_dec >= 2.0f * count_turns) {
 				enc_n_tot++;
 				if (!last_dpos_zero) enc_n_fresh++;
 			}
 
-			// Smoothed tracking indicators for the hold / settle tests (EMA averages out cogging ripple)
+			// EMA tracking indicators for hold / settle (average out cogging ripple)
 			float k_hold = std::min<float>(1.0f, dt_dec / hold_tau);
 			float k_set = std::min<float>(1.0f, dt_dec / settle_tau);
 			vel_ema += k_hold * (cur_vel - vel_ema);
@@ -1274,20 +1258,19 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 			verr_ema += k_set * ((v_ref - cur_vel) - verr_ema);
 
 			float iq_pid = sysid.ctrl.update(pos_err, v_ref, cur_vel, dt_dec, sysid.max_test_torque);
-			// Feedforward: Coulomb (blended through zero velocity) + viscous + inertia on the reference profile.
-			// During Measure v_ref = signed_vel and a_ref = 0: identical to the former constant-speed feedforward.
+			// Plant feedforward on the reference: Tc*sat(v/eps) + B*w + J*a
 			float coulomb = sysid.dynamic_friction * clip<float, float>(v_ref / v_coulomb_eps, -1.0f, 1.0f);
 			float iq_ff = coulomb + (sysid.B_phys * 2.0f * PI * v_ref) + (sysid.J_phys * 2.0f * PI * a_ref);
 			prev2_iq_cmd = prev_iq_cmd;
 			prev_iq_cmd = iq_cmd;
 			iq_cmd = clip<float, float>(iq_pid + iq_ff, -sysid.max_test_torque, sysid.max_test_torque);
 
-			// ZOH double-integrator alignment: backward second difference responds to 0.5*(u[n-1] + u[n-2]).
+			// ZOH double integrator: alpha[n] responds to 0.5*(u[n-1] + u[n-2])
 			u_aligned = 0.5f * (prev_iq_cmd + prev2_iq_cmd);
 		}
 		dec_cnt++;
 
-		// Phase transitions driven by the tracking state
+		// Phase transitions
 		switch (phase) {
 		case PassPhase::HoldStart:
 		case PassPhase::HoldEnd: {
@@ -1325,9 +1308,8 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 			break;
 		}
 
-		// Calibration feedforward of the current table at every base tick (Action 5), scaled by ff_scale.
-		// C26: same phase lead as the run-time path (k * 2*pi*v * lead, capped at +-1 rad per harmonic), on the
-		// reference speed v_ref (noise-free), so the tiers measure what remains with the final lead applied.
+		// Table feedforward at every tick, as in run time: ff_scale * A*sin(k*theta + clip(k*2*pi*v_ref*lead, +-1) + phi)
+		// (v_ref instead of the measured speed: noise-free)
 		{
 			float angle_rad = actual_pos_f * (2.0f * PI);
 			float compensation = 0.0f;
@@ -1362,7 +1344,7 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 					acc_a_c[i] += cur_accel_rad_hold * c_h;
 					acc_a_s[i] += cur_accel_rad_hold * s_h;
 					if (i == (uint8_t)main_h) {
-						// Scale-fit residual: aligned command minus causal inertia torque (former calibrateScale())
+						// Residual on the main harmonic: r = u - J*alpha
 						float r = u_aligned - sysid.J_phys * cur_accel_rad_hold;
 						acc_r_c += r * c_h;
 						acc_r_s += r * s_h;
@@ -1373,10 +1355,9 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 			if (fabsf(last_pos_err) > pass_err_max) pass_err_max = fabsf(last_pos_err);
 			if (fabsf(iq_cmd) > pass_iq_max) pass_iq_max = fabsf(iq_cmd);
 			if (last_dpos_zero) pass_stale_cnt++;
-			// C18: real loop period vs nominal, and encoder steps > 1.5x the nominal step (late/duplicated reads)
+			// Real loop period (signed: a backward micros() step is counted apart) and double-length encoder steps
 			uint32_t now_us = micros();
 			if (last_loop_us != 0) {
-				// Signed difference: a time going backwards is counted apart instead of wrapping to ~4.29e9 us
 				int32_t dt_i = (int32_t)(now_us - last_loop_us);
 				if (dt_i < 0) {
 					dt_back_cnt++;
@@ -1423,33 +1404,31 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 	st.dt_max_us = dt_max_us;
 	st.dbl_pct = (dbl_n > 0) ? (100.0f * (float)dbl_cnt / (float)dbl_n) : 0.0f;
 	st.dt_back = dt_back_cnt;
-	// Refine the encoder update period with the whole pass, for the next pass hold thresholds
+	// Refine the encoder refresh estimate for the next pass
 	estimateEncUpdate();
 	st.thr_err_deg = settle_err_turns * 360.0f;
 	st.thr_vel_pct = 100.0f * settle_vel_abs / std::max<float>(1e-6f, v_target);
 	st.thr_tau_ms = 1000.0f * settle_tau;
 	st.enc_ms = 1000.0f * ctx.enc_update_s;
-	// Motor already at standstill (HoldEnd): short pause only to let the current loop release
 	if (!safeDelay(50)) { *err = "Abort: Emergency stop engaged"; return false; }
 	return true;
 }
 
 // ============================================================================
-// Step 7/8: Speed Tiers (10/15/30/60/90 RPM): J fit, ripple, phase lead combination
+// Step 7: speed tiers 10/15/30/60/90 RPM, FWD + BWD, final table, scale and provisional lead applied.
+//   7.1 pass quality   7.2 inertia fit   7.3 per-tier reconstruction   7.4 ripple   7.5 phase lead
 // ============================================================================
 
 bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, CoggingTierBuffers& tierBuf, int main_h, const char** err) {
 	if (main_h == -1 || !tmc.hasPower()) return true;
 	if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
 
-	// Action 6 / R7: 90 RPM top tier with unconditional torque headroom check (skip Tier 3 if no headroom or < 36 RPM)
+	// Torque headroom: Tc + sum(A) + B*w <= 0.85 * max torque caps the tier speeds
 	float sum_amp = 0.0f;
 	for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 		sum_amp += tmc.cogging_harmonics[i].amplitude;
 	}
-	// C16: five tiers. The 60 RPM tier is what makes tau_lead usable (speed spread), 10/15 RPM pin the offset.
-	// The torque headroom cap (formerly Tier 3 only) applies to every tier: a tier above the cap is clamped to it,
-	// and skipped if the clamped speed collapses onto the previous tier or falls below its own minimum.
+	// A tier above the cap is clamped to it, and skipped if it falls below its minimum or onto the previous tier
 	constexpr int NT = (int)CoggingTierBuffers::NUM_TIERS;
 	const float tier_nominal[NT] = {10.0f, 15.0f, 30.0f, 60.0f, 90.0f};
 	const float tier_min_rpm[NT] = {0.0f, 0.0f, 0.0f, 45.0f, 72.0f};
@@ -1470,16 +1449,15 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		tier_skip[t] = (tier_rpms[t] < tier_min_rpm[t]) || (t > 0 && tier_rpms[t] <= tier_rpms[t - 1] + 0.5f);
 	}
 
-	// R3: Per-harmonic frequency gate based on decimated PID/accel sample rate and real-time roll-off start
+	// Harmonic k is used at speed w only if k*w <= f_gate (control rate / 5, run-time fade-out start)
 	const float f_pid_hz = enc.base_loop_hz / (float)enc.decimation_ratio;
 	const float f_rolloff_start = tmc.isExtEncTorqueLoopActive() ? 600.0f : 200.0f;
 	const float f_gate_hz = std::min<float>(0.2f * f_pid_hz, f_rolloff_start);
 
-	// Action 7: standardize all tier windows on exactly 1.0 rev FWD + 1.0 rev BWD of measured angle
+	// 1 rev FWD + 1 rev BWD: the only window periodic for every harmonic at once
 	const float tier_revs[NT] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
-	// C26: provisional lead for the tier passes. The tiers then measure the REMAINING delay (tau - lead), and the
-	// total per-tier delay is lead + remainder. S3 is used if it is plausible, else the current value (default).
-	const float tier_lead_s = (lead_s3.ok && lead_s3.tau >= 0.0f && lead_s3.tau <= TMC4671::COGGING_LEAD_MAX_S && lead_s3.sigma < 0.0006f)
+	// Provisional lead: S3 if plausible, else the current value. The reconstruction adds it back (total delay).
+	const float tier_lead_s = (lead_s3.ok && lead_s3.tau >= 0.0f && lead_s3.tau <= COGGING_LEAD_MAX_S && lead_s3.sigma < 0.0006f)
 		? lead_s3.tau : tmc.cogging_phase_lead_time;
 	const float tier_scale = std::max<float>(0.05f, tmc.cogging_scale);
 	logStep(7, "Speed tiers", "(%.0f/%.0f/%.0f/%.0f/%.0f RPM, cap %.0f, scale %.3f, lead %.2f ms)",
@@ -1490,24 +1468,21 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 
 	float reg_num[COGGING_HARMONICS_COUNT] = {0.0f};
 	float reg_den[COGGING_HARMONICS_COUNT] = {0.0f};
-	float reg_yy[COGGING_HARMONICS_COUNT] = {0.0f};   // C25: sum of squared amplitude deviations (fit residual)
-	uint8_t reg_cnt[COGGING_HARMONICS_COUNT] = {0};   // C25: number of valid tiers per harmonic
+	float reg_yy[COGGING_HARMONICS_COUNT] = {0.0f};
+	uint8_t reg_cnt[COGGING_HARMONICS_COUNT] = {0};
 	int tau_lead_cnt = 0;
 
-	// R1: Heap-allocated per-tier, per-direction DFTs of u and alpha
 	auto& U_c = tierBuf.U_c;
 	auto& U_s = tierBuf.U_s;
 	auto& A_c = tierBuf.A_c;
 	auto& A_s = tierBuf.A_s;
 	bool tier_dir_ok[NT][2] = {};
-	// C10/C12/C12b: per-pass stabilization and tracking statistics
-	// C16: 5x2 pass stats on the heap (R1: keep the calibration stack frame small)
+	// Pass statistics on the heap (small stack frame)
 	CoggingPassStats (*pass_st)[2] = (CoggingPassStats (*)[2])pvPortMalloc(sizeof(CoggingPassStats) * NT * 2);
 	if (!pass_st) { *err = "Abort: Memory fail (pass stats)"; return false; }
 	for (int t = 0; t < NT; t++) { pass_st[t][0] = CoggingPassStats(); pass_st[t][1] = CoggingPassStats(); }
 	memset(&tierBuf, 0, sizeof(CoggingTierBuffers));
 
-	// C12/C13: stabilized passes, shared helper (runStabilizedPass), state carried from pass to pass
 	CoggingPassContext pctx;
 	initPassContext(enc, sysid, main_h, pctx);
 	CoggingPassDft* pdft = (CoggingPassDft*)pvPortMalloc(sizeof(CoggingPassDft));
@@ -1518,7 +1493,6 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		const float cur_tier_vel = tier_rpms[t] / 60.0f;
 		for (int d = 0; d < 2 && !isEstopActive() && tmc.hasPower(); d++) {
 			const float signed_vel = (d == 0) ? cur_tier_vel : -cur_tier_vel;
-			// C26: tiers run with the final scale and the provisional lead (S3 if valid, else the current value)
 			if (!runStabilizedPass(enc, sysid, pctx, signed_vel, tier_revs[t], tmc.cogging_scale, tier_lead_s, main_h, *pdft, pass_st[t][d], err)) {
 				vPortFree(pdft);
 				vPortFree(pass_st);
@@ -1540,8 +1514,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	vPortFree(pdft);
 	if (isEstopActive()) { vPortFree(pass_st); *err = "Abort: Emergency stop engaged"; return false; }
 
-	// C10/C27: per-pass tracking quality, one compact line per pass (tracking + loop timing). Settle thresholds
-	// are only printed when they differ from the reference (0.100 deg / 5 % / 100 ms / 0.25 ms).
+	// 7.1 One line per pass; settle thresholds only when they differ from the reference values
 	broadcastLog(0, "-- 7.1 Passes  (settle, max error, max Iq, loop jitter, max loop period)");
 	for (int t = 0; t < NT; t++) {
 		for (int d = 0; d < 2; d++) {
@@ -1562,13 +1535,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	}
 	vPortFree(pass_st);
 
-	// C1 + C1b + C1c: Outlier test BEFORE the J_hat fit, per (tier, direction), using sysid.J_phys.
-	// Criterion on the residual vector |U - J_phys*A| of the main harmonic, which catches both amplification
-	// and cancellation. Per-direction rejection keeps the healthy direction of a tier for the fit.
-	// C1c: the limit grows with the speed factor S(w) = w / (w + w_c) used by the real-time ripple model:
-	// limit = A0 * (0.5 + S). A real speed-dependent residual (3rd run: symmetric FWD/BWD growth, 1.03 / 1.24 /
-	// 1.76 x A0 at 12 / 30 / 90 RPM) is no longer rejected as an outlier, while a start-up transient or a
-	// one-direction artifact (2nd run: Tier 3 BWD ~45 for A0 = 14.4) still is.
+	// 7.2 Outliers before the J fit, per (tier, direction): |U - J*A| > A0 * (0.5 + S(w)).
+	// The limit grows with S(w) so a real speed effect is kept, a one-direction artifact is not.
 	bool tier_used[NT][2] = {};
 	broadcastLog(0, "-- 7.2 Inertia fit on the tiers");
 	{
@@ -1576,7 +1544,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		for (int t = 0; t < NT; t++) {
 			if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
 			const float v_t = tier_rpms[t] / 60.0f;
-			const float s_t = v_t / (v_t + TMC4671::COGGING_RIPPLE_CORNER_VEL);
+			const float s_t = v_t / (v_t + COGGING_RIPPLE_CORNER_VEL);
 			const float res_limit = base_a * (0.5f + s_t);
 			for (int d = 0; d < 2; d++) {
 				float re_res = U_c[t][d][main_h] - sysid.J_phys * A_c[t][d][main_h];
@@ -1592,10 +1560,10 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		}
 	}
 
-	// R2 + R4: Unbiased real self-consistent J_hat by mean-removing U and A across valid tiers per (d, k).
-	// Subtracting the mean eliminates the unknown speed-invariant residual R_{d,k} = T_cog - T_comp + friction.
+	// Self-consistent J: U = J*A + R with R speed-invariant per (direction, harmonic).
+	// Centering U and A over the tiers removes R:  J = sum(U'.A') / sum|A'|^2
 	float num_j = 0.0f, den_a2 = 0.0f, sum_u2 = 0.0f;
-	int fit_pts = 0, fit_groups = 0; // C2: complex points and (d, k) groups, for the degrees of freedom
+	int fit_pts = 0, fit_groups = 0; // for the degrees of freedom
 	for (int d = 0; d < 2; d++) {
 		for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 			if (tmc.cogging_harmonics[i].amplitude <= 0.0f) continue;
@@ -1642,8 +1610,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		float j_fit = num_j / den_a2;
 		float j_ratio = j_fit / std::max<float>(1e-4f, sysid.J_phys);
 		summary.j_ratio = j_ratio;
-		// C2: significance of the slope from the existing sums. LS residual: res = sum|U'|^2 - num^2/den.
-		// Real degrees of freedom: 2 per complex point, minus 2 per centered (d, k) group, minus 1 for J.
+		// Slope significance: res = sum|U'|^2 - num^2/den, dof = 2*points - 2*groups - 1, sigma_J = sqrt(res/(dof*den))
 		float res_fit = std::max<float>(0.0f, sum_u2 - (num_j * num_j) / den_a2);
 		int dof = 2 * fit_pts - 2 * fit_groups - 1;
 		float sigma_j = (dof > 0) ? sqrtf(res_fit / ((float)dof * den_a2)) : 1e30f;
@@ -1654,7 +1621,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		} else if (j_fit > sysid.J_phys * 0.3f && j_fit < sysid.J_phys * 1.5f) {
 			J_eff = j_fit;
 			j_fit_accepted = true;
-			// Compute normalized fit residual sum |U' - J_eff * A'|^2 / sum |U'|^2 and 1-D latency scan (R4)
+			// Diagnostic: normalized residual and latency scan (A' rotated by -k*w*delta, 0-500 us)
 			float best_res = 1e30f;
 			float best_delta_s = 0.0f;
 			float zero_delta_res = 0.0f;
@@ -1704,7 +1671,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 				}
 			}
 			float norm_res = (sum_u2 > 1e-4f) ? (zero_delta_res / sum_u2) : 0.0f;
-			// R2: Do NOT overwrite sysid.J_phys; use J_eff only for tier reconstruction and phase-lead extraction
+			// J_eff is used for the tier reconstruction only; J_phys is kept
 			broadcastLog(0, "   J fit accepted: J_eff %.1f (SysID %.1f, ratio %.2f, res %.2f, lat %.0f us)",
 				J_eff * 100.0f, sysid.J_phys * 100.0f, j_ratio, norm_res, best_delta_s * 1e6f);
 		} else {
@@ -1716,23 +1683,20 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	}
 	(void)j_fit_accepted;
 
-	// C26: per-tier total delay of the main harmonic (tau_t, sigma_t) for the Step 7.4 combination
-	float tier_tau[NT] = {};
+	float tier_tau[NT] = {};      // total delay of the main harmonic per tier (s)
 	float tier_tau_sig[NT] = {};
 	bool tier_tau_have[NT] = {};
-	bool tier_coherent[NT] = {};
-	// C29: |A| / w^2 per tier (main harmonic, FWD/BWD mean) and amplitude reconstructed without J*A
-	float tier_a_w2[NT] = {};
+	bool tier_coherent[NT] = {};  // FWD/BWD-consistent tier, usable for ripple and lead
+	float tier_a_w2[NT] = {};     // |A| / w^2 (J*A diagnostic)
 	float tier_amp_j0[NT] = {};
 	float tier_amp_main[NT] = {};
 
-	// Reconstruct the cogging seen at each tier using real J_eff (R4: no J_im).
-	// C26: the tiers ran with the APPLIED feedforward s*A*sin(k*theta + lead_k + phi) (final scale, provisional
-	// lead), so the needed feedforward is applied + residual. Its phase directly contains the total delay
-	// (lead + remaining), and its amplitude divided by the scale is comparable with the table amplitude A0.
+	// 7.3 Needed feedforward = applied feedforward + residual:
+	//   F = s*A*e^{j(phi + lead_k)} + (U - J_eff*A_acc)
+	// |F|/s is comparable with A0 (table units); arg(F) contains the total delay (lead + remainder).
 	broadcastLog(0, "-- 7.3 Main harmonic H%u per tier  (amplitude, phase, FWD-BWD delay)", tmc.cogging_harmonics[main_h].order);
 	const float v0_calib = enc.calib_rpm / 60.0f;
-	const float s0_calib = v0_calib / (v0_calib + TMC4671::COGGING_RIPPLE_CORNER_VEL);
+	const float s0_calib = v0_calib / (v0_calib + COGGING_RIPPLE_CORNER_VEL);
 	for (int t = 0; t < NT; t++) {
 		if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1]) continue;
 		float cur_tier_rpm = tier_rpms[t];
@@ -1757,11 +1721,9 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 				float im_res = U_s[t][d][i] - J_eff * A_s[t][d][i];
 				float re_tot = (ff_a * sinf(ff_p)) + re_res;
 				float im_tot = (ff_a * cosf(ff_p)) + im_res;
-				// In table units (divided by the scale), directly comparable with A0 and with speed_delta,
-				// which the run-time path also multiplies by cogging_scale.
 				tier_amps_dir[d][i] = sqrtf(re_tot * re_tot + im_tot * im_tot) / tier_scale;
 				if (i == (uint8_t)main_h) {
-					// C29: same reconstruction without the inertia term (J = 0)
+					// Same without the inertia term (J = 0)
 					const float re0 = (ff_a * sinf(ff_p)) + U_c[t][d][i];
 					const float im0 = (ff_a * cosf(ff_p)) + U_s[t][d][i];
 					tier_amp_j0[t] += 0.5f * sqrtf(re0 * re0 + im0 * im0) / tier_scale;
@@ -1774,7 +1736,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			}
 		}
 
-		float s_val = cur_tier_vel / (cur_tier_vel + TMC4671::COGGING_RIPPLE_CORNER_VEL);
+		float s_val = cur_tier_vel / (cur_tier_vel + COGGING_RIPPLE_CORNER_VEL);
 		float ds = s_val - s0_calib;
 		const float a0_main = tmc.cogging_harmonics[main_h].amplitude;
 		float main_amp_tier = 0.5f * (tier_amps_dir[0][main_h] + tier_amps_dir[1][main_h]);
@@ -1783,25 +1745,23 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			const float w_rad = 2.0f * PI * cur_tier_vel;
 			tier_a_w2[t] = (w_rad > 1e-3f) ? tier_a_w2[t] / (w_rad * w_rad) : 0.0f;
 		}
-		// C1c: amplitude sanity bound grows with S(w): A0 * (1.3 + S)
+		// Amplitude sanity bound A0 * (1.3 + S(w))
 		bool tier_outlier = !(tier_used[t][0] && tier_used[t][1]) || (main_amp_tier > a0_main * (1.3f + s_val));
-		// C26: FWD/BWD coherence of the main harmonic. A real speed effect is symmetric; a timing artifact is not
-		// (run #8: 60 RPM 17.3 / 13.7 for A0 = 14.1). Incoherent tiers feed neither the ripple fit nor the lead.
+		// A real speed effect is FWD/BWD-symmetric, a timing artifact is not: |A_F - A_B| <= max(2, 15 % A0)
 		const float asym_main = fabsf(tier_amps_dir[0][main_h] - tier_amps_dir[1][main_h]);
 		const bool coherent = asym_main <= std::max<float>(2.0f, 0.15f * a0_main);
 		tier_coherent[t] = coherent && !tier_outlier;
 		if (tier_coherent[t]) {
 			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 				const float a0 = tmc.cogging_harmonics[i].amplitude;
-				// C30: speed_delta only for cogging orders (multiples of the main cogging order, e.g. 36/72/108),
-				// never for electrical / eccentricity orders (run #10: H4 got delta -4.3 and catches reappeared),
-				// and only from tiers where k*f >= 3 Hz (below, the amplitude reflects tracking, not torque).
+				// Ripple fit only on cogging orders (multiples of the main order) and from k*f >= 3 Hz:
+				// electrical orders do not follow S(w), and below 3 Hz the amplitude reflects tracking, not torque
 				const uint16_t ord = tmc.cogging_harmonics[i].order;
 				const uint16_t main_ord = tmc.cogging_harmonics[main_h].order;
 				const bool cogging_order = (main_ord > 0) && (ord % main_ord == 0);
 				const float f_h = (float)ord * cur_tier_vel;
 				if (a0 > 0.0f && cogging_order && f_h >= 3.0f && f_h <= f_gate_hz) {
-					// Per-harmonic coherence as well, so a noisy small harmonic does not enter its own fit
+					// Per-harmonic FWD/BWD coherence as well
 					if (fabsf(tier_amps_dir[0][i] - tier_amps_dir[1][i]) > std::max<float>(1.5f, 0.25f * a0)) continue;
 					float amp_tier = 0.5f * (tier_amps_dir[0][i] + tier_amps_dir[1][i]);
 					float dy = amp_tier - a0;
@@ -1813,9 +1773,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			}
 		}
 
-		// C11/C26: a delay D gives phase +k*w*D in FWD and -k*w*D in BWD: tau = (ph_FWD - ph_BWD) / (2*w_k).
-		// sigma_t: phase noise from the FWD/BWD amplitude asymmetry, floored at 0.05 rad (covers a small
-		// speed-independent FWD/BWD offset), divided by 2*w_k.
+		// A delay D shifts the phase by +w_k*D FWD and -w_k*D BWD (w_k = 2*pi*k*f):
+		//   tau = (ph_F - ph_B) / (2*w_k),  sigma = max(0.05 rad, |A_F - A_B| / A) / (2*w_k)
 		float dphi_fb = tier_phase_main[0] - tier_phase_main[1];
 		while (dphi_fb > PI) dphi_fb -= 2.0f * PI;
 		while (dphi_fb < -PI) dphi_fb += 2.0f * PI;
@@ -1835,16 +1794,13 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			broadcastLog(0, "      %s  |U| %.1f  |JA| %.1f  |U-JA| %.1f%s",
 				d == 0 ? "FWD" : "BWD", main_u_mag[d], main_ja_mag[d], main_res_mag[d], tier_used[t][d] ? "" : "  EXCL");
 		}
-		// C29: amplitude with J = 0 vs with J_SysID, and |A|/w^2 (constant if the "acceleration" is an angle-fixed
-		// position error x0: A = k^2 * w^2 * x0, which no real torque explains)
+		// |A|/w^2 is constant if the "acceleration" is an angle-fixed position error x0: A = (2*pi*k*f)^2 * x0
 		broadcastLog(0, "      A(J=0) %.1f  A(J) %.1f  |A|/w2 %.2e", tier_amp_j0[t], main_amp_tier, tier_a_w2[t]);
 	}
 
-	// C29: angle-fixed position error test on the main harmonic. Over the coherent-or-not tiers with a usable
-	// acceleration (>= 30 RPM, |JA| meaningful), if |A|/w^2 is constant (spread < 25 %) AND the self-consistent J
-	// fit is far below SysID (ratio < 0.3), the measured acceleration is not caused by torque: it is a fixed
-	// position ripple (encoder error / rotor-encoder twist) seen through the second difference. Subtracting J*A
-	// then fabricates a speed-dependent amplitude, so the ripple delta must not be trusted (gate below).
+	// J*A check over 30-60 RPM: |A|/w^2 constant (spread < 25 %) and J_fit/J_SysID < 0.3 means the measured
+	// acceleration is a fixed position ripple (encoder error, rotor/encoder twist), not torque. J*A then
+	// fabricates a speed-dependent amplitude, so the ripple deltas are blocked.
 	{
 		float mn = 1e30f, mx = 0.0f; int n = 0;
 		for (int t = 0; t < NT; t++) {
@@ -1871,11 +1827,10 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		summary.tiers_used = n_used;
 	}
 
-	// C25/C26: gated application of speed_delta. Per harmonic, least-squares line through the origin
-	//   A_tier - A0 = delta * (S(w) - S0)   (1 parameter, n - 1 DOF)
-	// over the FWD/BWD-coherent tiers only (C26), applied if >= 3 tiers, |delta| > 3 * sigma_delta and
-	// |delta| >= max(2 Iq, 15% A0). Every evaluated harmonic is logged (C26: run #8 applied 2 unnamed ones).
-	// Re-base (R6): A0' = A0 - delta * S0 so that real-time A0' + delta * S(w) = A0 + delta * (S(w) - S0).
+	// 7.4 Ripple, per harmonic, line through the origin over the coherent tiers:
+	//   A_t - A0 = delta * (S(w_t) - S0),  delta = sum(dS*dA) / sum(dS^2),  sigma = sqrt(res/(n-1) / sum(dS^2))
+	// Applied if n >= 3, |delta| > 3 sigma and |delta| >= max(2 Iq, 15 % A0), clipped to [-0.3, 0.5] A0.
+	// Re-base A0' = A0 - delta*S0 so the run-time A0' + delta*S(w) matches the fit.
 	broadcastLog(0, "-- 7.4 Ripple (speed-dependent amplitude, coherent tiers only)");
 	{
 		uint8_t applied_cnt = 0, eval_cnt = 0;
@@ -1889,14 +1844,13 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			bool significant = fabsf(delta) > 3.0f * sigma_delta && fabsf(delta) >= std::max<float>(2.0f, 0.15f * a0);
 			const float delta_c = clip<float, float>(delta, -a0 * 0.3f, a0 * 0.5f);
 			eval_cnt++;
-			// C29: with an angle-fixed position error the amplitude growth is an artifact of J*A: do not apply
 			if (significant && summary.j_bias_suspected) {
 				broadcastLog(0, "   H%-3u delta %+5.1f +-%4.1f Iq  blocked (J*A bias suspected)",
 					tmc.cogging_harmonics[i].order, delta, sigma_delta);
 				significant = false;
 				continue;
 			}
-			// Log the main harmonic always, the others only when applied (keeps the console short)
+			// Log the main harmonic always, the others only when applied
 			if (i == (uint8_t)main_h || significant) {
 				broadcastLog(0, "   H%-3u A0 %5.1f  delta %+5.1f +-%4.1f Iq  (%u tiers)  %s",
 					tmc.cogging_harmonics[i].order, a0, delta, sigma_delta, (unsigned)reg_cnt[i],
@@ -1911,13 +1865,10 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		logResult("Ripple: %u of %u harmonic(s) applied", (unsigned)applied_cnt, (unsigned)eval_cnt);
 	}
 
-	// C26: phase lead, inverse-variance weighted mean of independent delay estimates of the same quantity:
-	//   - S3 (Step 6, quadrature residual at 30 RPM, no lead applied): tau_S3 +- sigma_S3
-	//   - each coherent tier: tau_t = (ph_F - ph_B) / (2 w_k) +- sigma_t (total delay, lead already included)
-	// Model through the origin (a delay gives no phase at zero speed). Up to 2 outliers are removed one by one
-	// (|tau_i - mean_without_i| > 3 * combined sigma). sigma of the mean is inflated by the Birge ratio if the
-	// estimates scatter more than their sigmas. Accepted if >= 2 sources, 0-2.5 ms (C28), sigma < 0.25 ms and < 30%.
-	// Replays: run #8 1.23 +-0.16 ms (60 RPM dropped), run #6 1.04 +-0.14 ms, run #7 rejected (sigma 0.31 ms).
+	// 7.5 Phase lead: inverse-variance weighted mean of S3 and the coherent tiers
+	//   tau = sum(tau_i/s_i^2) / sum(1/s_i^2),  sigma = max(1, Birge) / sqrt(sum(1/s_i^2)),  Birge = sqrt(chi2/(n-1))
+	// Up to 2 outliers removed (|tau_i - mean_without_i| > 3 combined sigma).
+	// Accepted if n >= 2, 0 <= tau <= COGGING_LEAD_MAX_S, sigma < 0.25 ms and < 30 % of tau; else default.
 	broadcastLog(0, "-- 7.5 Phase lead (S3 + coherent tiers, weighted)");
 	{
 		constexpr int NSRC = NT + 1;
@@ -1926,9 +1877,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		char src_name[NSRC][8];
 		int ns = 0;
 		if (lead_s3.ok) {
-			// C30: S3 scatters far more between runs (1.16 / 1.84 / 0.43 ms on runs #8-#10) than its in-run sigma
-			// says, while the tiers stay at 1.2-1.4 ms. Floor its sigma at 0.6 ms (observed run-to-run scatter) so
-			// it only weighs in when the tiers are missing.
+			// S3 sigma floored at 0.6 ms: its run-to-run scatter is much larger than its in-run sigma
 			src_tau[ns] = lead_s3.tau; src_sig[ns] = std::max<float>(lead_s3.sigma, 0.0006f); src_use[ns] = true;
 			snprintf(src_name[ns], sizeof(src_name[ns]), "S3");
 			ns++;
@@ -1981,7 +1930,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		const float sig_fin = fin.sig * std::max<float>(1.0f, birge);
 		const char* reject = nullptr;
 		if (fin.n < 2) reject = "< 2 sources";
-		else if (fin.m < 0.0f || fin.m > TMC4671::COGGING_LEAD_MAX_S) reject = "out of 0-2.5 ms";
+		else if (fin.m < 0.0f || fin.m > COGGING_LEAD_MAX_S) reject = "out of 0-2.5 ms";
 		else if (sig_fin >= 0.00025f) reject = "sigma >= 0.25 ms";
 		else if (sig_fin >= 0.3f * fin.m) reject = "sigma >= 30%";
 		tau_lead_cnt = fin.n;
@@ -1990,7 +1939,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			summary.lead_src = "measured";
 			logResult("Phase lead = %.2f ms +-%.2f ms  (%d sources)", fin.m * 1000.0f, sig_fin * 1000.0f, fin.n);
 		} else {
-			tmc.cogging_phase_lead_time = TMC4671::COGGING_LEAD_DEFAULT_S;
+			tmc.cogging_phase_lead_time = COGGING_LEAD_DEFAULT_S;
 			summary.lead_src = "default";
 			logResult("Phase lead rejected (%s: %.2f +-%.2f ms, %d sources) -> default %.2f ms",
 				reject, fin.m * 1000.0f, sig_fin * 1000.0f, fin.n, tmc.cogging_phase_lead_time * 1000.0f);
@@ -2003,7 +1952,9 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 }
 
 // ============================================================================
-// Step 5/8: Cogging Scale (2-Point Linear Fit at 12 RPM, 1 rev FWD + BWD, Action 8)
+// Step 5: scale. The main-harmonic residual is linear in the scale s:
+//   R(s) = R(0) + s*(R(1) - R(0))  ->  s_opt = -R(0) / (R(1) - R(0)), clipped to [0, 1.5]
+// R = projection of u - J*alpha on the table phase, at 12 RPM (lead effect negligible), no lead applied.
 // ============================================================================
 
 bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, int main_h, const char** err) {
@@ -2016,12 +1967,6 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 	logStep(5, "Cogging scale fit", "(H%u, A=%.1f, %.0f RPM, scale 0 and 1)",
 		tmc.cogging_harmonics[main_h].order, tmc.cogging_harmonics[main_h].amplitude, scale_rpm);
 
-	// Residual is linear in scale: R(s) = R(0) + s * (R(1) - R(0)) => s_opt = -R(0) / (R(1) - R(0)).
-	// Measure at scale = 0.0 and scale = 1.0 over 1.0 rev FWD + 1.0 rev BWD with 2/N normalization.
-	// C13: every pass uses the stabilized sequence of the Step 4.2 tiers (runStabilizedPass): no velocity step
-	// at start, settle criterion instead of a fixed 600 ms warm-up, controlled stop instead of a 150 ms coast.
-	// The residual itself is unchanged: aligned command minus J*alpha, projected on the main harmonic.
-	// Free placement: the scale is not pulled back toward 1.0 (only the former [0, 1.5] sanity bound remains).
 	const float test_scales[2] = {0.0f, 1.0f};
 	float res_at_scale[2] = {0.0f, 0.0f};
 	bool scale_ok[2] = {false, false};
@@ -2046,7 +1991,7 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 				return false;
 			}
 			if (st_dir[d].samples > 10) {
-				// Projection of the residual on the table phase of the main harmonic (2/N, Action 8)
+				// In-phase projection: r_c*sin(phi) + r_s*cos(phi)
 				dot_dir[d] = pdft->r_c * sin_p + pdft->r_s * cos_p;
 				ok_dir[d] = true;
 			}
@@ -2083,8 +2028,7 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 
 	tmc.cogging_scale = optimalScaleFound;
 	tmc.cogging_enabled = true;
-	// C28: the 2-point fit passes through zero by construction (estimatedResidual ~ 0): report the residual
-	// actually measured at scale 1.0 instead, which is the real quality indicator of the table.
+	// The 2-point fit is zero by construction: report the residual measured at scale 1
 	(void)estimatedResidual;
 	summary.scale = optimalScaleFound;
 	summary.scale_res = scale_ok[1] ? res_at_scale[1] : 0.0f;
@@ -2094,16 +2038,13 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 }
 
 // ============================================================================
-// Step 6/8: Phase Lead Measurement S3 (30 RPM, quadrature residual, C24/C26)
+// Step 6: phase lead S3, 30 RPM, final table and scale, no lead applied.
+//   A feedforward applied tau late acts as A*sin(k*theta + phi - w_k*tau); the loop supplies the remainder
+//   A*w_k*tau*cos(k*theta + phi), i.e. the quadrature residual q = r_c*cos(phi) - r_s*sin(phi) = A*w_k*tau.
+//   q flips with the direction, a table error does not:
+//     tau = (q_F - q_B) / (2*A*w_k),  sigma = 2*max(0.2 Iq, |q_F + q_B|/2) / (2*A*w_k)
+//   Used as the provisional lead of step 7 and as one source of the final combination.
 // ============================================================================
-// Runs right after the scale fit, BEFORE the speed tiers, so the tiers are measured with the final scale and a
-// realistic lead already applied (C26). No lead is applied during S3 itself: it measures the raw delay.
-// The feedforward A*sin(k*theta + phi) acts tau later than the angle it was computed for, i.e. as
-// A*sin(k*theta + phi - k*w*tau). The PID supplies the remainder, A*k*w*tau*cos(k*theta + phi), which is the
-// quadrature component q of the residual: q = r_c*cos(phi) - r_s*sin(phi) = A_eff*k*w*tau, w signed.
-// It flips sign with the direction, whereas a table amplitude/phase error does not:
-//   tau = (qF - qB) / (2*A_eff*k*|w|), sigma from the symmetric part (qF + qB)/2 with a 0.2 Iq noise floor.
-// The result is not applied here: it is combined with the tier delays in Step 7.
 
 bool TMC4671CoggingCalibrator::measurePhaseLead(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, int main_h, const char** err) {
 	lead_s3 = CoggingLeadMeas();
@@ -2157,7 +2098,7 @@ bool TMC4671CoggingCalibrator::measurePhaseLead(const CoggingEncoderProfile& enc
 }
 
 // ============================================================================
-// Step 5: Return to Center (Unwinding Multi-Turn)
+// Step 8: return to center, v_ref = -sign(p) * min(v_max, sqrt(2*a_max*|p|))
 // ============================================================================
 
 bool TMC4671CoggingCalibrator::returnToCenter(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, const char** err) {
@@ -2168,10 +2109,9 @@ bool TMC4671CoggingCalibrator::returnToCenter(const CoggingEncoderProfile& enc, 
 	broadcastLog(0, "-- 8.2 Return to center  (start %.3f rev)", actual_pos_f);
 
 	float target_pos_f = actual_pos_f;
-	// Action 10 / R8: trapezoidal velocity profile (20-30 RPM max, a_max = 1.0 rev/s^2) with speed-settled exit & 200 ms hold
 	const float ret_rpm_mag = clip<float, float>(std::max<float>(enc.calib_rpm * 3.0f, 24.0f), 20.0f, 30.0f);
 	const float v_max_turns = ret_rpm_mag / 60.0f;
-	const float a_max_turns = 1.0f; // 1.0 rev/s^2 deceleration limit
+	const float a_max_turns = 1.0f; // rev/s^2
 	const float ret_dt_sec = (float)enc.base_period_us / 1000000.0f;
 	float ret_prev_pos = actual_pos_f;
 	float cur_vel_meas = 0.0f;
@@ -2190,7 +2130,6 @@ bool TMC4671CoggingCalibrator::returnToCenter(const CoggingEncoderProfile& enc, 
 		next_tick += enc.base_period_us;
 		actual_pos_f = tmc.getAbsolutePosition();
 
-		// Trapezoidal deceleration profile toward 0.0
 		float rem_dist = fabsf(target_pos_f);
 		float v_mag = std::min<float>(v_max_turns, sqrtf(2.0f * a_max_turns * rem_dist));
 		float cur_ref_vel = (target_pos_f > 0.0f) ? -v_mag : ((target_pos_f < 0.0f) ? v_mag : 0.0f);
@@ -2212,7 +2151,7 @@ bool TMC4671CoggingCalibrator::returnToCenter(const CoggingEncoderProfile& enc, 
 		}
 		ret_dec_cnt++;
 
-		// Exit when |pos| < 0.005 rev AND |w| < 0.02 rev/s for 100 ms, then hold 200 ms (300 ms total) before releasing torque
+		// Exit after |p| < 0.005 rev and |w| < 0.02 rev/s for 300 ms
 		if (fabsf(actual_pos_f) < 0.005f && fabsf(cur_vel_meas) < 0.02f) {
 			if (!settled) {
 				settled = true;
@@ -2240,7 +2179,7 @@ bool TMC4671CoggingCalibrator::returnToCenter(const CoggingEncoderProfile& enc, 
 }
 
 // ============================================================================
-// Main Orchestrator: TMC4671CoggingCalibrator::run()
+// Orchestrator
 // ============================================================================
 
 void TMC4671CoggingCalibrator::run() {
@@ -2272,7 +2211,7 @@ void TMC4671CoggingCalibrator::run() {
 	tmc.curFilters.flux.params.enable = false;
 	tmc.setBiquadFlux(tmc.curFilters.flux);
 
-	// 1. Allocate DFT accumulators & multi-speed tier buffers on FreeRTOS heap
+	// DFT accumulators and tier buffers on the FreeRTOS heap
 	dftBuf.iq_acc_cos = (float*)pvPortMalloc(COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 	dftBuf.iq_acc_sin = (float*)pvPortMalloc(COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 	dftBuf.iq_fwd_cos = (float*)pvPortMalloc(COGGING_CALIB_DFT_HARMONICS * sizeof(float));
@@ -2302,7 +2241,6 @@ void TMC4671CoggingCalibrator::run() {
 	memset(dftBuf.id_acc_sin, 0, COGGING_CALIB_DFT_HARMONICS * sizeof(float));
 #endif
 
-	// 2. Run modular calibration pipeline
 	{
 		int main_h = -1;
 		uint16_t max_order = 1;
@@ -2325,11 +2263,8 @@ void TMC4671CoggingCalibrator::run() {
 			if (!identifyEncoder(enc, &errorMessage))                                 goto cleanup;
 			if (!runSysId(enc, sysid, &errorMessage))                                 goto cleanup;
 			if (!validateTracking(enc, sysid, errBuf, sizeof(errBuf), &errorMessage)) goto cleanup;
-			// C26: order of the dependent steps. Each step runs with everything identified before it applied:
-			//   4 static table (A, phi per harmonic, speed ~ 0: no lead, no ripple involved)
-			//   5 scale        (12 RPM, table only: lead effect ~0.3% at this speed)
-			//   6 S3 lead      (30 RPM, final table and scale, no lead: measures the raw delay)
-			//   7 tiers        (final table, scale and provisional lead applied: ripple + lead refinement)
+			// Dependency order: table (speed ~ 0) -> scale (needs table) -> lead (needs table, scale)
+			// -> ripple (needs all three)
 			if (!acquireTier0Dft(enc, sysid, dftBuf, &errorMessage))                  goto cleanup;
 			if (!extractHarmonics(dftBuf, main_h, max_order, &errorMessage))          goto cleanup;
 			if (main_h >= 0) {
@@ -2385,7 +2320,7 @@ cleanup:
 	}
 
 	tmc.allowStateChange = true;
-	// Transition directly to Running/Shutdown/waitPower without re-running EncoderInit to preserve phase origin.
+	// Resume without EncoderInit (keeps the phase origin)
 	if (isEstopActive()) {
 		tmc.enterShutdown();
 	} else if (!tmc.hasPower()) {
