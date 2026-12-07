@@ -1146,7 +1146,7 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 	// C18: loop timing jitter (real micros() period) and double-length encoder steps during Measure
 	uint32_t last_loop_us = 0;
 	float dt_dev_sq_sum = 0.0f, dt_max_us = 0.0f;
-	uint32_t dt_n = 0, dbl_cnt = 0, dbl_n = 0;
+	uint32_t dt_n = 0, dbl_cnt = 0, dbl_n = 0, dt_back_cnt = 0;
 	float last_dpos_abs = 0.0f;
 
 	tmc.startCalibTimers(TIM_TMC_ARR);
@@ -1323,11 +1323,17 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 			// C18: real loop period vs nominal, and encoder steps > 1.5x the nominal step (late/duplicated reads)
 			uint32_t now_us = micros();
 			if (last_loop_us != 0) {
-				float dt_us = (float)(now_us - last_loop_us);
-				float dev = dt_us - (float)enc.base_period_us;
-				dt_dev_sq_sum += dev * dev;
-				if (dt_us > dt_max_us) dt_max_us = dt_us;
-				dt_n++;
+				// Signed difference: a time going backwards is counted apart instead of wrapping to ~4.29e9 us
+				int32_t dt_i = (int32_t)(now_us - last_loop_us);
+				if (dt_i < 0) {
+					dt_back_cnt++;
+				} else {
+					float dt_us = (float)dt_i;
+					float dev = dt_us - (float)enc.base_period_us;
+					dt_dev_sq_sum += dev * dev;
+					if (dt_us > dt_max_us) dt_max_us = dt_us;
+					dt_n++;
+				}
 			}
 			last_loop_us = now_us;
 			const float nominal_step = v_target * enc.dt_decimated;
@@ -1363,6 +1369,7 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 	st.dt_jit_us = (dt_n > 0) ? sqrtf(dt_dev_sq_sum / (float)dt_n) : 0.0f;
 	st.dt_max_us = dt_max_us;
 	st.dbl_pct = (dbl_n > 0) ? (100.0f * (float)dbl_cnt / (float)dbl_n) : 0.0f;
+	st.dt_back = dt_back_cnt;
 	// Refine the encoder update period with the whole pass, for the next pass hold thresholds
 	estimateEncUpdate();
 	st.thr_err_deg = settle_err_turns * 360.0f;
@@ -1485,8 +1492,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			broadcastLog(0, "  T%d %s thr -> Err<%.3f deg | dV<%.0f%% | EMA:%.0fms | EncUpd:%.2fms",
 				t + 1, d == 0 ? "FWD" : "BWD", ps.thr_err_deg, ps.thr_vel_pct, ps.thr_tau_ms, ps.enc_ms);
 			// C18: loop timing jitter and double-length encoder steps during Measure
-			broadcastLog(0, "  T%d %s timing -> dtJit:%.1fus dtMax:%.0fus | DblStep:%.1f%%",
-				t + 1, d == 0 ? "FWD" : "BWD", ps.dt_jit_us, ps.dt_max_us, ps.dbl_pct);
+			broadcastLog(0, "  T%d %s timing -> dtJit:%.1fus dtMax:%.0fus Back:%lu | DblStep:%.1f%%",
+				t + 1, d == 0 ? "FWD" : "BWD", ps.dt_jit_us, ps.dt_max_us, (unsigned long)ps.dt_back, ps.dbl_pct);
 		}
 	}
 	vPortFree(pass_st);
@@ -1758,43 +1765,62 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		for (int t = 0; t < NT; t++) {
 			use[t] = fb_have[t] && ((float)tmc.cogging_harmonics[main_h].order * (tier_rpms[t] / 60.0f) <= f_gate_hz);
 		}
-		int dropped = -1;
-		float tau = 0.0f, c0 = 0.0f, sigma_tau = 1e30f, sigma_phi = 0.0f;
-		bool fit_ok = false;
-		for (int pass = 0; pass < 2; pass++) {
+		// Weighted-free LS line dphi = c0 + tau * x (x = 2 * w_k) over the tiers selected by mask
+		struct LineFit { bool ok; int n; float tau, c0, sigma_phi, sigma_tau; };
+		auto fitLine = [&](const bool* mask) -> LineFit {
+			LineFit f = {false, 0, 0.0f, 0.0f, 0.0f, 1e30f};
 			float sx = 0.0f, sy = 0.0f, sxx = 0.0f, sxy = 0.0f;
-			int n = 0;
 			for (int t = 0; t < NT; t++) {
-				if (!use[t]) continue;
+				if (!mask[t]) continue;
 				float x = 2.0f * fb_wk[t];
 				sx += x; sy += fb_dphi[t]; sxx += x * x; sxy += x * fb_dphi[t];
-				n++;
+				f.n++;
 			}
-			tau_lead_cnt = n;
-			float det = (float)n * sxx - sx * sx;
-			fit_ok = (n >= 2) && (det > 1e-6f * sxx * (float)n);
-			if (!fit_ok) break;
-			tau = ((float)n * sxy - sx * sy) / det;
-			c0 = (sy - tau * sx) / (float)n;
-			const float sxx_c = sxx - sx * sx / (float)n; // sum (x - mean)^2
-			float ss_res = 0.0f, worst_r = 0.0f;
-			int worst_t = -1;
+			float det = (float)f.n * sxx - sx * sx;
+			if (f.n < 2 || det <= 1e-6f * sxx * (float)f.n) return f;
+			f.ok = true;
+			f.tau = ((float)f.n * sxy - sx * sy) / det;
+			f.c0 = (sy - f.tau * sx) / (float)f.n;
+			const float sxx_c = sxx - sx * sx / (float)f.n; // sum (x - mean)^2
+			float ss_res = 0.0f;
+			for (int t = 0; t < NT; t++) {
+				if (!mask[t]) continue;
+				float r = fb_dphi[t] - (f.c0 + f.tau * 2.0f * fb_wk[t]);
+				ss_res += r * r;
+			}
+			f.sigma_phi = (f.n > 2) ? sqrtf(ss_res / (float)(f.n - 2)) : 0.0f;
+			f.sigma_tau = std::max<float>(0.05f, f.sigma_phi) / sqrtf(std::max<float>(1e-12f, sxx_c));
+			return f;
+		};
+		LineFit fit = fitLine(use);
+		// Leave-one-out outlier test (>= 4 tiers): a single bad tier inflates sigma_phi of the full fit so much
+		// that it can never exceed 3 sigma of that same fit (6th run: 90 RPM at -0.28 rad gave sigma_phi = 0.26).
+		// Refit without each tier in turn, keep the refit with the smallest sigma_phi, and drop the excluded tier
+		// if its residual to that refit exceeds 3 * max(0.05 rad, sigma_phi of the refit).
+		int dropped = -1;
+		if (fit.ok && fit.n >= 4) {
+			int best_t = -1;
+			LineFit best = fit;
+			float best_sphi = 1e30f;
 			for (int t = 0; t < NT; t++) {
 				if (!use[t]) continue;
-				float r = fb_dphi[t] - (c0 + tau * 2.0f * fb_wk[t]);
-				ss_res += r * r;
-				if (fabsf(r) > worst_r) { worst_r = fabsf(r); worst_t = t; }
+				bool mask[NT];
+				for (int k = 0; k < NT; k++) mask[k] = use[k] && (k != t);
+				LineFit f = fitLine(mask);
+				if (f.ok && f.sigma_phi < best_sphi) { best_sphi = f.sigma_phi; best = f; best_t = t; }
 			}
-			sigma_phi = (n > 2) ? sqrtf(ss_res / (float)(n - 2)) : 0.0f;
-			const float sigma_phi_used = std::max<float>(0.05f, sigma_phi);
-			sigma_tau = sigma_phi_used / sqrtf(std::max<float>(1e-12f, sxx_c));
-			if (pass == 0 && n >= 4 && worst_t >= 0 && worst_r > 3.0f * sigma_phi_used) {
-				use[worst_t] = false;
-				dropped = worst_t;
-				continue;
+			if (best_t >= 0) {
+				float r_out = fb_dphi[best_t] - (best.c0 + best.tau * 2.0f * fb_wk[best_t]);
+				if (fabsf(r_out) > 3.0f * std::max<float>(0.05f, best.sigma_phi)) {
+					use[best_t] = false;
+					dropped = best_t;
+					fit = best;
+				}
 			}
-			break;
 		}
+		const bool fit_ok = fit.ok;
+		const float tau = fit.tau, c0 = fit.c0, sigma_tau = fit.sigma_tau, sigma_phi = fit.sigma_phi;
+		tau_lead_cnt = fit.n;
 		char tiers_str[40];
 		int pos = 0;
 		tiers_str[0] = '\0';

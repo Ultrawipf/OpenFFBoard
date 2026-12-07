@@ -122,6 +122,7 @@ struct CoggingPassStats {
 	float dt_jit_us = 0.0f; // RMS deviation of the loop period (us)
 	float dt_max_us = 0.0f; // max loop period (us)
 	float dbl_pct = 0.0f;   // % of samples with a double-length step (|dpos| > 1.5x nominal)
+	uint32_t dt_back = 0;   // number of loop periods where micros() went backwards (excluded from the stats)
 };
 
 // C13: per-pass DFT output of one stabilized pass, normalized 2/N.

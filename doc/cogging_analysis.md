@@ -992,3 +992,23 @@ Same rig, same code as the 4th run, current loop retuned to `Kp/Ki = 850/1100` (
 5.  J pulses: `too fast` retries and the $J$ spread over two runs (C4).
 6.  In hand: `coggingLead` 0 / 400 / calibrated value for the peak catches (J2). If 400 helps without losing compensation at medium speed, implement a per-harmonic lead cap (next change).
 
+---
+
+### 11.16 Sixth Hardware Run (C15–C18, C4) and Fixes
+
+**Findings.**
+
+*   **K1 — `micros()` was not monotonic.** `dtMax` showed 4294966528 / 4294966784 us, i.e. `now - last` = −768 / −512 us wrapped in `uint32`. With `TIM_MICROS_HALTICK` (F407 targets), `micros()` returned `HAL_GetTick()*1000 + CNT` without an atomic read: when CNT wraps, the hardware resets it at once, but the tick only increments in the (possibly delayed) update ISR, so the time went back by ≈ 1 ms, 2–3 times per pass. This also affects the run-time code: `applyTorqueWithAnticogging()` resets `turn_vel_filtered` (lead lost for a few ms, possible catches in hand), and the J pulse LS slope (`t_ring`), a candidate cause of the J spread (222–381).
+*   **K2 — C17 works.** Settle 333–600 ms, Tier 3 (30 RPM) `MaxErr` back to 0.098°.
+*   **K3 — The C16 outlier test could not drop a single bad tier.** 10/15/30/60 RPM are aligned (`phF-phB` 0.10 / 0.17 / 0.24 / 0.41 rad) but 90 RPM (−0.28 rad) inflates `sigma_phi` of the full fit to 0.26, so its residual never exceeds 3 sigma of that fit; `tau` was rejected (−0.48 ± 0.51 ms) and the default 0.8 ms kept.
+*   **K4 — First clear, symmetric speed dependence at 60 RPM:** H36 = 22.0 / 20.1 (1.5 × A0), `|U-JA|` ≈ 8 in both directions. To follow for `speed_delta`. 90 RPM is still inconsistent (`|JA|` 22 vs `|U|` 10).
+
+**Fixes (C19–C21).**
+
+| ID | Finding | Change |
+| :--- | :--- | :--- |
+| C19 | K1 | `micros()` (`cppmain.cpp`, `TIM_MICROS_HALTICK` branch): re-read until `HAL_GetTick()` is stable around the CNT read; if the update flag is pending with `CNT < 500`, add the missing millisecond. Monotonic, no critical section. |
+| C20 | K1 | C18 diagnostic uses a signed `int32` period; backward steps are excluded from the statistics and counted (`Back:` in the `timing` log line). Must read 0 after C19. |
+| C21 | K3 | `tau_lead` outlier test, ≥ 4 tiers: leave-one-out refits, keep the refit with the smallest `sigma_phi`, drop the excluded tier if its residual to that refit exceeds 3 × max(0.05 rad, `sigma_phi`). On the 6th-run data: 90 RPM dropped, `tau` ≈ 0.78 ± 0.17 ms, offset ≈ 0.06 rad → accepted. |
+
+**Next run:** `Back:0` everywhere; real `dtJit` / `dtMax` values (T4 BWD, the only pass without a backward step, already showed 96 us RMS and 831 us max for a 250 us period); whether 90 RPM is dropped and `tau` accepted; J spread once `micros()` is fixed.

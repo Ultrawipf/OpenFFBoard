@@ -124,7 +124,20 @@ void refreshWatchdog(){
 uint32_t micros(){
 #ifdef TIM_MICROS_HALTICK
 	extern TIM_HandleTypeDef TIM_MICROS_HALTICK;
-	return (HAL_GetTick() * 1000) + TIM_MICROS_HALTICK.Instance->CNT;
+	// Monotonic read: tick and CNT are not read atomically. When CNT wraps, the hardware resets it at once but the
+	// tick is only incremented in the (possibly delayed) update ISR; the plain sum then went back by ~1 ms
+	// (seen as -512/-768 us steps during cogging calibration).
+	uint32_t t1, cnt, t2;
+	bool uif;
+	do {
+		t1  = HAL_GetTick();
+		cnt = TIM_MICROS_HALTICK.Instance->CNT;
+		uif = __HAL_TIM_GET_FLAG(&TIM_MICROS_HALTICK, TIM_FLAG_UPDATE) != RESET;
+		t2  = HAL_GetTick();
+	} while (t1 != t2); // tick ISR ran during the read: read again
+	// Counter already wrapped but the tick ISR is still pending: count the missing millisecond
+	if (uif && cnt < 500) t1++;
+	return (t1 * 1000) + cnt;
 #elif defined(TIM_MICROS)
 	extern TIM_HandleTypeDef TIM_MICROS;
 	return TIM_MICROS.Instance->CNT;
