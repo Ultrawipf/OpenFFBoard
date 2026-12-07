@@ -1201,31 +1201,36 @@ bool TMC4671CoggingCalibrator::runStabilizedPass(const CoggingEncoderProfile& en
 
 		float actual_pos_f = tmc.getFilteredPosition();
 		if (dec_cnt % enc.decimation_ratio == 0) {
+			// Nominal dt on purpose (C23 reverted): the encoder is sampled on the TIM_TMC tick, not when this loop
+			// wakes up. Run #7 shows dtJit ~99 us RMS but DblStep 0.2%: position steps stay regular, so dividing
+			// them by the loop wake-up period would inject the scheduling jitter into velocity and acceleration.
+			const float dt_dec = enc.dt_decimated;
+
 			float pos_err = tmc.getWrappedError(target_pos_f, actual_pos_f);
 			// Forward displacement (actual - prev) so high-speed velocity damping stays stabilizing.
 			float dpos = tmc.getWrappedError(actual_pos_f, prev_pos_f);
 			last_pos_err = pos_err;
 			last_dpos_zero = (dpos == 0.0f);
 			last_dpos_abs = fabsf(dpos);
-			float cur_vel = dpos / enc.dt_decimated;
-			cur_accel_rad_hold = ((cur_vel - prev_vel) / enc.dt_decimated) * 2.0f * PI;
+			float cur_vel = dpos / dt_dec;
+			cur_accel_rad_hold = ((cur_vel - prev_vel) / dt_dec) * 2.0f * PI;
 			prev_pos_f = actual_pos_f;
 			prev_vel = cur_vel;
 
 			// C12b: encoder freshness statistics, only while moving >= 2 counts per PID step
-			if (fabsf(v_ref) * enc.dt_decimated >= 2.0f * count_turns) {
+			if (fabsf(v_ref) * dt_dec >= 2.0f * count_turns) {
 				enc_n_tot++;
 				if (!last_dpos_zero) enc_n_fresh++;
 			}
 
 			// Smoothed tracking indicators for the hold / settle tests (EMA averages out cogging ripple)
-			float k_hold = std::min<float>(1.0f, enc.dt_decimated / hold_tau);
-			float k_set = std::min<float>(1.0f, enc.dt_decimated / settle_tau);
+			float k_hold = std::min<float>(1.0f, dt_dec / hold_tau);
+			float k_set = std::min<float>(1.0f, dt_dec / settle_tau);
 			vel_ema += k_hold * (cur_vel - vel_ema);
 			err_ema += k_set * (pos_err - err_ema);
 			verr_ema += k_set * ((v_ref - cur_vel) - verr_ema);
 
-			float iq_pid = sysid.ctrl.update(pos_err, v_ref, cur_vel, enc.dt_decimated, sysid.max_test_torque);
+			float iq_pid = sysid.ctrl.update(pos_err, v_ref, cur_vel, dt_dec, sysid.max_test_torque);
 			// Feedforward: Coulomb (blended through zero velocity) + viscous + inertia on the reference profile.
 			// During Measure v_ref = signed_vel and a_ref = 0: identical to the former constant-speed feedforward.
 			float coulomb = sysid.dynamic_friction * clip<float, float>(v_ref / v_coulomb_eps, -1.0f, 1.0f);
@@ -1432,6 +1437,8 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 
 	float reg_num[COGGING_HARMONICS_COUNT] = {0.0f};
 	float reg_den[COGGING_HARMONICS_COUNT] = {0.0f};
+	float reg_yy[COGGING_HARMONICS_COUNT] = {0.0f};   // C25: sum of squared amplitude deviations (fit residual)
+	uint8_t reg_cnt[COGGING_HARMONICS_COUNT] = {0};   // C25: number of valid tiers per harmonic
 	int tau_lead_cnt = 0;
 
 	// R1: Heap-allocated per-tier, per-direction DFTs of u and alpha
@@ -1707,8 +1714,11 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 				if (tmc.cogging_harmonics[i].amplitude > 0.0f &&
 					((float)tmc.cogging_harmonics[i].order * cur_tier_vel <= f_gate_hz)) {
 					float amp_tier = 0.5f * (tier_amps_dir[0][i] + tier_amps_dir[1][i]);
-					reg_num[i] += ds * (amp_tier - tmc.cogging_harmonics[i].amplitude);
+					float dy = amp_tier - tmc.cogging_harmonics[i].amplitude;
+					reg_num[i] += ds * dy;
 					reg_den[i] += ds * ds;
+					reg_yy[i] += dy * dy;
+					reg_cnt[i]++;
 				}
 			}
 		}
@@ -1748,8 +1758,36 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		float delta_max = clip<float, float>(reg_num[main_h] / reg_den[main_h], -base_a * 0.3f, base_a * 0.5f);
 		diag_main_delta = (int16_t)clip<float, float>(delta_max, -15000.0f, 15000.0f);
 	}
-	for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
-		tmc.cogging_harmonics[i].speed_delta = 0;
+	// C25: gated application of speed_delta. Per harmonic, least-squares line through the origin
+	//   A_tier - A0 = delta * (S(w) - S0)   (1 parameter, n - 1 DOF)
+	// applied only if >= 3 valid tiers AND the slope is significant: |delta| > 3 * sigma_delta and
+	// |delta| >= max(2 Iq, 15% A0). Otherwise speed_delta stays 0 (former behaviour).
+	// Re-base (R6): A0' = A0 - delta * S0 so that real-time A0' + delta * S(w) = A0 + delta * (S(w) - S0).
+	// Run #7 replay (H36: 10/15/30/60 RPM, 90 ignored): delta = 4.5, sigma = 2.9 -> rejected (3 sigma = 8.7).
+	{
+		const float v0 = enc.calib_rpm / 60.0f;
+		const float s0 = v0 / (v0 + TMC4671::COGGING_RIPPLE_CORNER_VEL);
+		uint8_t applied_cnt = 0;
+		for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
+			tmc.cogging_harmonics[i].speed_delta = 0;
+			const float a0 = tmc.cogging_harmonics[i].amplitude;
+			if (a0 <= 0.0f || reg_cnt[i] < 3 || reg_den[i] < 1e-4f) continue;
+			const float delta = reg_num[i] / reg_den[i];
+			const float ss_res = std::max<float>(0.0f, reg_yy[i] - reg_num[i] * delta);
+			const float sigma_delta = sqrtf(ss_res / (float)(reg_cnt[i] - 1)) / sqrtf(reg_den[i]);
+			const bool significant = fabsf(delta) > 3.0f * sigma_delta && fabsf(delta) >= std::max<float>(2.0f, 0.15f * a0);
+			const float delta_c = clip<float, float>(delta, -a0 * 0.3f, a0 * 0.5f);
+			if (i == (uint8_t)main_h) {
+				broadcastLog(0, "Ripple fit H%u: delta=%.1f +-%.1f Iq (%u tiers) -> %s",
+					tmc.cogging_harmonics[i].order, delta, sigma_delta, (unsigned)reg_cnt[i],
+					significant ? "APPLIED" : "not significant, 0");
+			}
+			if (!significant) continue;
+			tmc.cogging_harmonics[i].speed_delta = (int16_t)roundf(delta_c);
+			tmc.cogging_harmonics[i].amplitude = std::max<float>(0.0f, a0 - delta_c * s0);
+			applied_cnt++;
+		}
+		if (applied_cnt > 0) broadcastLog(0, "Ripple speed_delta applied on %u harmonic(s)", (unsigned)applied_cnt);
 	}
 	// C14: tau_lead from a least-squares line through the per-tier FWD-BWD phase differences:
 	//   dphi_t = c + 2 * w_k,t * tau
@@ -1793,12 +1831,12 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			return f;
 		};
 		LineFit fit = fitLine(use);
-		// Leave-one-out outlier test (>= 4 tiers): a single bad tier inflates sigma_phi of the full fit so much
-		// that it can never exceed 3 sigma of that same fit (6th run: 90 RPM at -0.28 rad gave sigma_phi = 0.26).
+		// C22: leave-one-out outlier test only when >= 5 tiers are valid (4 remaining points -> 2 DOF;
+		// dropping from 4 to 3 leaves 1 DOF where sigma_phi can collapse artificially, as on run #7).
 		// Refit without each tier in turn, keep the refit with the smallest sigma_phi, and drop the excluded tier
 		// if its residual to that refit exceeds 3 * max(0.05 rad, sigma_phi of the refit).
 		int dropped = -1;
-		if (fit.ok && fit.n >= 4) {
+		if (fit.ok && fit.n >= 5) {
 			int best_t = -1;
 			LineFit best = fit;
 			float best_sphi = 1e30f;
@@ -1837,8 +1875,9 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		const char* reject = nullptr;
 		if (!fit_ok) reject = "fit failed";
 		else if (tau_lead_cnt < 3) reject = "< 3 tiers";
-		else if (sigma_tau >= 0.0002f) reject = "sigma >= 0.2 ms";
 		else if (tau < 0.0001f || tau > 0.0015f) reject = "out of 0.1-1.5 ms";
+		else if (sigma_tau >= 0.0002f) reject = "sigma >= 0.2 ms";
+		else if (sigma_tau >= 0.3f * tau) reject = "sigma/tau >= 30%";
 		if (!reject) {
 			tmc.cogging_phase_lead_time = tau;
 		} else {
@@ -1934,6 +1973,67 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 	tmc.cogging_scale = optimalScaleFound;
 	tmc.cogging_enabled = true;
 	broadcastLog(0, "Optimal cogging scale identified: %.4f (Err: %.2f)", optimalScaleFound, estimatedResidual);
+
+	// C24: S3 phase-lead measurement at 30 RPM with the final table (scale = optimal, no lead in calibration).
+	// The feedforward A*sin(k*theta + phi) acts tau later than the angle it was computed for, i.e. as
+	// A*sin(k*theta + phi - k*w*tau). The PID supplies the remainder, A*k*w*tau*cos(k*theta + phi), which is the
+	// quadrature component q of the residual: q = r_c*cos(phi) - r_s*sin(phi) = A_eff*k*w*tau, w signed.
+	// It flips sign with the direction, whereas a table phase error does not: tau = (qF - qB) / (2*A_eff*k*|w|).
+	// The symmetric part (qF + qB)/2 is not explained by a delay and sets the uncertainty floor.
+	if (scale_ok[1] && !isEstopActive() && tmc.hasPower()) {
+		const float s3_rpm = 30.0f;
+		const float s3_w = (s3_rpm / 60.0f) * 2.0f * PI; // rad/s
+		const float k = (float)tmc.cogging_harmonics[main_h].order;
+		const float a_eff = optimalScaleFound * tmc.cogging_harmonics[main_h].amplitude;
+		broadcastLog(0, "STEP 4.6/4: Phase lead measurement (H%u, %.0f RPM, scale %.4f, 1 rev FWD+BWD)",
+			tmc.cogging_harmonics[main_h].order, s3_rpm, optimalScaleFound);
+
+		CoggingPassDft* sdft = (CoggingPassDft*)pvPortMalloc(sizeof(CoggingPassDft));
+		if (!sdft) { *err = "Abort: Memory fail (pass DFT)"; return false; }
+		float q_dir[2] = {0.0f, 0.0f}, p_dir[2] = {0.0f, 0.0f};
+		bool ok_dir[2] = {false, false};
+		for (int d = 0; d < 2 && !isEstopActive() && tmc.hasPower(); d++) {
+			CoggingPassStats st;
+			const float signed_vel = (d == 0 ? 1.0f : -1.0f) * (s3_rpm / 60.0f);
+			if (!runStabilizedPass(enc, sysid, pctx, signed_vel, 1.0f, optimalScaleFound, main_h, *sdft, st, err)) {
+				vPortFree(sdft);
+				return false;
+			}
+			if (st.samples > 10) {
+				p_dir[d] = sdft->r_c * sin_p + sdft->r_s * cos_p;
+				q_dir[d] = sdft->r_c * cos_p - sdft->r_s * sin_p;
+				ok_dir[d] = true;
+			}
+			broadcastLog(0, "  S3 %s pass -> Settle:%lums%s | MaxErr:%.3f deg | MaxIq:%.0f | InPhase:%.2f Quad:%.2f Iq",
+				d == 0 ? "FWD" : "BWD", (unsigned long)st.settle_ms, st.settle_to ? " (TIMEOUT)" : "",
+				st.max_err_deg, st.max_iq, p_dir[d], q_dir[d]);
+		}
+		vPortFree(sdft);
+		if (isEstopActive()) { *err = "Abort: Emergency stop engaged"; return false; }
+
+		const char* reject = nullptr;
+		float tau = 0.0f, sigma = 0.0f;
+		if (!ok_dir[0] || !ok_dir[1]) reject = "pass failed";
+		else if (a_eff * k * s3_w < 1e-3f) reject = "no signal";
+		else {
+			const float denom = 2.0f * a_eff * k * s3_w;
+			const float q_anti = q_dir[0] - q_dir[1];
+			const float q_sym = 0.5f * (q_dir[0] + q_dir[1]);
+			tau = q_anti / denom;
+			// Noise floor 0.2 Iq (2/N DFT over 1 rev), or the unexplained symmetric quadrature if larger
+			sigma = 2.0f * std::max<float>(0.2f, fabsf(q_sym)) / denom;
+			if (tau < -0.0001f || tau > 0.0015f) reject = "out of 0-1.5 ms";
+			else if (sigma >= 0.0003f) reject = "sigma >= 0.3 ms";
+		}
+		broadcastLog(0, "Phase lead S3: tau=%.2f ms +-%.2f ms (QuadF:%.2f QuadB:%.2f)",
+			tau * 1000.0f, sigma * 1000.0f, q_dir[0], q_dir[1]);
+		if (!reject) {
+			tmc.cogging_phase_lead_time = clip<float, float>(tau, 0.0f, 0.0015f);
+			broadcastLog(0, "Phase lead set from S3: %.2f ms", tmc.cogging_phase_lead_time * 1000.0f);
+		} else {
+			broadcastLog(0, "Phase lead S3 rejected (%s), keeping %.2f ms", reject, tmc.cogging_phase_lead_time * 1000.0f);
+		}
+	}
 	return true;
 }
 

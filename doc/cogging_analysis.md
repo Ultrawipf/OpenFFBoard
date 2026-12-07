@@ -1012,3 +1012,40 @@ Same rig, same code as the 4th run, current loop retuned to `Kp/Ki = 850/1100` (
 | C21 | K3 | `tau_lead` outlier test, ≥ 4 tiers: leave-one-out refits, keep the refit with the smallest `sigma_phi`, drop the excluded tier if its residual to that refit exceeds 3 × max(0.05 rad, `sigma_phi`). On the 6th-run data: 90 RPM dropped, `tau` ≈ 0.78 ± 0.17 ms, offset ≈ 0.06 rad → accepted. |
 
 **Next run:** `Back:0` everywhere; real `dtJit` / `dtMax` values (T4 BWD, the only pass without a backward step, already showed 96 us RMS and 831 us max for a 250 us period); whether 90 RPM is dropped and `tau` accepted; J spread once `micros()` is fixed.
+
+---
+
+### 11.17 Seventh Hardware Run (C19–C21) and Fixes (C22, C24, C25; C23 reverted)
+
+**Findings.**
+
+*   **L1 — C19/C20 validated, real loop jitter confirmed.** `Back:0` on every pass and no `uint32` wrap. Real timing jitter is ≈ 99 us RMS (≈ 40% of the 250 us nominal period) with `dtMax` = 811–962 us (3–4 missed ticks in a row), while `DblStep` stays at 0.2% (position steps remain regular, see C23 below). The jitter affects the 60/90 RPM tiers through the command ↔ position alignment, not through the `dt` used for velocity.
+*   **L2 — Static table and scale remain clean.** H36 is stable at 14.1–14.2 (3–15 RPM) and 13.2 (30 RPM). Scale = 1.0156, residual drops from 16.49 to 0.25 Iq.
+*   **L3 — C21 leave-one-out false positive with 4 tiers.** With 90 RPM already excluded upstream, C21 ran on 4 tiers and dropped 30 RPM, leaving 3 points for 2 parameters (1 DOF) where `sphi = 0.013` collapsed artificially. Per-tier `tau` was inconsistent (1.89 / 1.50 / 1.61 / 0.54 / 0.77 ms), yet `tau = 0.25 ± 0.17 ms` (68% relative uncertainty) passed `sigma_tau < 0.2 ms` and was saved to flash.
+*   **L4 — J fit and high-speed tracking.** `J_fit` = 14.4 vs `SysID` = 211.1 (rejected); viscous torque during the J pulse reached 64% of net torque; `MaxErr` reached 0.21° at 60 RPM and 0.31° at 90 RPM.
+
+**Fixes (C22; C23 reverted).**
+
+| ID | Finding | Change |
+| :--- | :--- | :--- |
+| C22 | L3 | `profileMultiSpeedRipple()` (`TMC4671_cogging.cpp`): restrict leave-one-out outlier rejection to `fit.n >= 5` (at least 4 tiers / 2 DOF remaining after a drop) and add a relative uncertainty check `sigma_tau < 0.3 * tau` (otherwise fall back to `COGGING_LEAD_DEFAULT_S` = 0.8 ms). |
+| C23 | L1 | **Reverted after review — not applied.** Using the loop wake-up time (`micros()`) as `dt` for velocity/acceleration would make things worse. In external-encoder mode, the calibration loop is paced by `TIM_TMC`, but the encoder position comes from the BiSS-C thread and is read through `getPosAbs()`, which never waits on a periodic frame. `DblStep` at 0.2% shows the position steps stay regular (≈ 1 per 250 us), while the loop wake-up varies by ~99 us RMS. Dividing a regular step by a jittery wake-up period injects ±40% noise into `cur_vel`, and even more into `cur_accel_rad_hold` (the second difference amplifies it). That would directly inflate `|JA|`, the H36 projection of acceleration. Nominal `enc.dt_decimated` is kept. |
+
+**Review of the measurement chain (cogging and ripple).**
+
+*   The DFT is indexed by **encoder angle**, not by time. A late loop iteration only drops or shifts an angular sample; it does not bias `A` or `phi` at low speed. This explains why the static table and scale stay clean despite the jitter (L2).
+*   Jitter does matter at 60/90 RPM, through the **command ↔ position alignment**. `u_aligned = 0.5·(u[n-1]+u[n-2])` assumes the torque was applied exactly 1–2 periods before the position read. With 3–4 missed ticks (`dtMax` ≈ 950 us), the effective delay changes from sample to sample: a phase noise that grows as `k·ω`. H36 at 90 RPM is 54 Hz, so 1 ms of delay variation gives about 0.34 rad. That is consistent with the incoherent `|U-JA|` at 90 RPM and with the inconsistent per-tier `tau` values.
+*   The right fix is therefore **at the source** (remove the 3–4 tick wake-up delays), not a correction by `dt`. Candidates: calibration task priority versus USB/CDC and logs (`broadcastLog` is called between passes, not during Measure); the `TMC_ExternalEncoderUpdateThread` thread; and SPI contention between the BiSS-C read and `applySafeTorque()`.
+*   C22 is consistent with this: as long as the high tiers are noisy, a reliable `tau` cannot be extracted, and the 0.8 ms default must stay in place. Replaying run #7 with C22 (4 tiers, no leave-one-out): `tau` = 0.26 ± 0.36 ms (139%) → rejected, 0.8 ms default kept. Replaying run #6 (5 tiers, 90 RPM dropped, `tau` = 0.78 ± 0.17 ms, i.e. 22%) still gives an accepted fit.
+
+**C24 — S3 phase-lead pass (Step 4.6).** After the scale fit, `calibrateScale()` runs one extra stabilized pass at **30 RPM** FWD + BWD, with the final table and scale (no lead applied during calibration). A delay τ between the angle used for the feedforward and its application leaves the residual $A\,k\,\omega\,\tau\cos(k\theta+\varphi)$, i.e. a **quadrature** component $q = r_c\cos\varphi - r_s\sin\varphi$ whose sign follows the direction of rotation; an amplitude/phase error of the table does not flip. Hence:
+
+$$\tau = \frac{q_F - q_B}{2\,A_{eff}\,k\,|\omega|},\qquad \sigma_\tau = \frac{2\max(0.2,\ |q_F+q_B|/2)}{2\,A_{eff}\,k\,|\omega|}$$
+
+Accepted if $-0.1 \le \tau \le 1.5$ ms and $\sigma_\tau < 0.3$ ms (then clipped to 0–1.5 ms); it **overrides** the multi-tier fit, otherwise that value (or the 0.8 ms default) is kept. At 30 RPM with A = 14.1, 1 ms gives $q_F - q_B$ ≈ 3.2 Iq (≈ 16× the 0.2 Iq noise floor). Cost ≈ 10 s. Logs: `S3 FWD/BWD pass … InPhase / Quad`, `Phase lead S3: tau=… +-…`. Caveat: the calibration loop and the run-time path (`TMC_ExternalEncoderUpdateThread`) do not have exactly the same latency; S3 measures the calibration-loop delay, to be confirmed by the in-hand / bench comparison.
+
+**C25 — Gated automatic `speed_delta`.** In `profileMultiSpeedRipple()`, for each harmonic, a least-squares line through the origin $A_t - A_0 = \delta\,(S(\omega_t) - S_0)$ is fitted over the valid tiers. $\delta$ is **applied** only if there are ≥ 3 tiers, $|\delta| > 3\sigma_\delta$, and $|\delta| \ge \max(2\ \text{Iq},\ 0.15\,A_0)$. It is clipped to $[-0.3A_0, 0.5A_0]$ and the base amplitude is re-based as $A_0' = A_0 - \delta S_0$ (R6). Otherwise `speed_delta` stays 0. Log: `Ripple fit H36: delta=… +-… Iq (n tiers) -> APPLIED / not significant`. Replay on run #7 (10/15/30/60 RPM): $\delta$ = 4.5 ± 2.9 Iq → rejected (the 60 RPM rise is not yet consistent with the flat 10–30 RPM tiers). This avoids a dedicated test campaign: as soon as the tiers show a clean trend, it is applied automatically.
+
+**In-hand A/B test of `coggingLead` (0 / 400 / 800 us):** no clear difference felt. Expected from the model: the residual of a lead error Δτ is $r \approx A\,k\,\omega\,\Delta\tau$. With A = 14.1 Iq and Tc = 257 Iq, Δτ = 0.8 ms gives 0.4 / 1.3 / 2.5 Iq at 10 / 30 / 60 RPM, i.e. < 1% of the dry friction below 60 RPM, below the tactile threshold. The uncompensated cogging itself is only ≈ 5.5% of Tc on this motor. The catches felt on peaks are therefore unlikely to come from the lead (a lead error gives a regular ripple growing with speed, not a localized catch). The S2 residual of run #7 (0.29 Iq at 12 RPM) bounds the calibration-loop delay at τ ≤ 0.45 ms. This motivated C24 (bench measurement instead of feel).
+
+**Next run:** confirm C22 (`Phase lead rejected` on noisy data, 0.8 ms kept); read the `Ripple fit` line (C25); read the S3 τ (C24, expected ≤ 0.45 ms) and check that the saved `coggingLead?` matches it after a reboot; next development step: instrument the source of the 3–4 tick delays (log per-phase `dtMax` and identify which task preempts the loop) before any more work on 60/90 RPM.
