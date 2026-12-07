@@ -1868,7 +1868,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	// 7.5 Phase lead: inverse-variance weighted mean of S3 and the coherent tiers
 	//   tau = sum(tau_i/s_i^2) / sum(1/s_i^2),  sigma = max(1, Birge) / sqrt(sum(1/s_i^2)),  Birge = sqrt(chi2/(n-1))
 	// Up to 2 outliers removed (|tau_i - mean_without_i| > 3 combined sigma).
-	// Accepted if n >= 2, 0 <= tau <= COGGING_LEAD_MAX_S, sigma < 0.25 ms and < 30 % of tau; else default.
+	// Accepted if n >= 2, 0 <= tau <= COGGING_LEAD_MAX_S, sigma < 0.35 ms and < 30 % of tau; else default.
 	broadcastLog(0, "-- 7.5 Phase lead (S3 + coherent tiers, weighted)");
 	{
 		constexpr int NSRC = NT + 1;
@@ -1931,7 +1931,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		const char* reject = nullptr;
 		if (fin.n < 2) reject = "< 2 sources";
 		else if (fin.m < 0.0f || fin.m > COGGING_LEAD_MAX_S) reject = "out of 0-2.5 ms";
-		else if (sig_fin >= 0.00025f) reject = "sigma >= 0.25 ms";
+		else if (sig_fin >= 0.00035f) reject = "sigma >= 0.35 ms";
 		else if (sig_fin >= 0.3f * fin.m) reject = "sigma >= 30%";
 		tau_lead_cnt = fin.n;
 		if (!reject) {

@@ -169,7 +169,7 @@ Only for **cogging orders** (multiples of the main order; electrical orders do n
 
 $$\tau = \frac{\sum \tau_i/\sigma_i^2}{\sum 1/\sigma_i^2}, \qquad \sigma = \frac{\max(1, \text{Birge})}{\sqrt{\sum 1/\sigma_i^2}}, \qquad \text{Birge} = \sqrt{\chi^2/(n-1)}$$
 
-Up to two outliers are removed (> 3 combined σ from the mean of the others). Accepted if $n \ge 2$, $0 \le \tau \le$ `COGGING_LEAD_MAX_S` (2.5 ms), $\sigma$ < 0.25 ms and $\sigma$ < 30 % of $\tau$; otherwise `COGGING_LEAD_DEFAULT_S` (0.8 ms).
+Up to two outliers are removed (> 3 combined σ from the mean of the others). Accepted if $n \ge 2$, $0 \le \tau \le$ `COGGING_LEAD_MAX_S` (2.5 ms), $\sigma$ < 0.35 ms and $\sigma$ < 30 % of $\tau$; otherwise `COGGING_LEAD_DEFAULT_S` (0.8 ms).
 
 ### Step 8 — Save and return to center
 
