@@ -96,7 +96,7 @@ $$H(s) = \frac{2\zeta\omega_n s + \omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^
 - **Discrete stability bound.** The explicit-Euler discretization is stable only if $\omega_n T < 2(\sqrt2-1) \approx 0.83$, i.e. $f_n < 0.13\,f_s$. Damping degrades from $\omega_n T \approx 0.3$. `update()` therefore enforces $f_n \le 0.05\,f_s$ (`c86a2ae`).
 - **Tuning: one `KinematicPLL` per encoder, parameter set chosen by a functional key.**
 
-  **Current state (`refactor/encoder` up to `47a6627`).** Coefficients are hardcoded in several files and selected with a lazy `last_cpr` test right before each update:
+  **Current state (`refactor/encoder` up to `eef9556`).** Coefficients are hardcoded in several files and selected with a lazy `last_cpr` test right before each update:
 
   | Encoder | $f_n$ / vel_fc / accel_fc | Where it is set today |
   | :--- | :--- | :--- |
@@ -110,7 +110,7 @@ $$H(s) = \frac{2\zeta\omega_n s + \omega_n^2}{s^2 + 2\zeta\omega_n s + \omega_n^
 
   Problems: values are duplicated across six files; `Encoder::updateState()` calls the virtual `getCpr()` on every tick (up to 10 kHz, in ISR); integrated-encoder drivers bypass `Encoder` entirely and call `pll.update()` directly; `TMC4671` uses `last_cpr = 1` as a "Hall mode" marker; a CDC CPR change can retune the PLL while an ISR `update()` runs.
 
-  **Validated design (being implemented).** All coefficients move to a single table in `Encoder.h`, indexed by a functional key:
+  **Validated design (not yet implemented).** All coefficients move to a single table in `Encoder.h`, indexed by a functional key:
 
   ```cpp
   struct PllTuning { float fn_hz; float damping; float accel_fc_hz; float vel_fc_hz; };
