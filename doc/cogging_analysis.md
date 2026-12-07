@@ -1149,3 +1149,37 @@ The table itself must stay first and cannot use the lead or the scale: it is the
 *   whether the ripple δ is blocked;
 *   `A(J=0)` vs `A(J)` per tier;
 *   in-hand comparison with run #9.
+
+---
+
+### 11.20 Tenth Hardware Run (C28, C29) and Fixes (C30)
+
+**Findings.**
+
+*   **P1 — In hand: 3 vibration points gone, 2 reappeared.** Three things changed at once compared with run #9: the lead (0.8 → 1.21 ms), the H36 δ (+4.6 → +2.9 Iq) and a new δ on **H4** (−4.3 Iq, clipped to −1.7).
+*   **P2 — The δ on H4 is wrong by construction.**
+    *   H4 (4 per rev = once per electrical period, 4 pole pairs) is an electrical ripple, not cogging. The `S(ω)` model does not apply to it.
+    *   Two of its 3 tiers (10 and 15 RPM) put H4 below 1 Hz, where the measured amplitude reflects position tracking, not torque.
+    *   This is the most likely cause of the 2 localized points that reappeared.
+*   **P3 — The tiers are the reliable lead source, not S3.**
+
+    | Source | Run #8 | Run #9 | Run #10 |
+    | :--- | :--- | :--- | :--- |
+    | Tiers (10–30 RPM) | 0.9–1.5 ms | 1.4–1.7 ms | 1.2–1.4 ms |
+    | S3 | 1.16 ms | 1.84 ms | 0.43 ms |
+
+    On run #10 both S3 quadratures are negative (−0.81 / −2.15): a symmetric part not explained by a delay dominates, and the in-run σ of S3 underestimates its run-to-run scatter.
+*   **P4 — The J·A hypothesis is not confirmed.** The `|A|/w2` spread is 86 %, so no bias is flagged. `A(J=0)` ≈ `A(J)` from 10 to 30 RPM. However, `J_fit/J_SysID` ≈ 0.1 for the 4th run in a row: the bias is real, but it is not (only) an angle-fixed position error. The C29 gate is kept.
+
+**Fixes (C30).**
+
+| ID | Finding | Change |
+| :--- | :--- | :--- |
+| C30a | P2 | A harmonic enters the speed_delta fit only if:<br>- it is a **cogging order**, i.e. a multiple of the main order (36 / 72 / 108 here);<br>- and only from tiers where k·f ≥ 3 Hz.<br>H4 and the other electrical / eccentricity orders keep speed_delta = 0. On run #10, H4 would have been blocked; H36 is unchanged (10 RPM: 6 Hz). |
+| C30b | P3 | The σ of S3 in the lead combination is floored at **0.6 ms** (observed run-to-run scatter), so S3 only weighs in when the tiers are missing. It is still used as the provisional lead for the tier passes.<br>Replays: run #8 → 1.25 ± 0.18 ms; run #10 → 1.22 ± 0.18 ms; run #9 → 1.83 ± 0.14 ms, still driven by its 60 RPM tier (σ 0.16 ms, which was coherent on that run). |
+
+**Strategy.** No blind A/B test before the next run.
+*   If the 2 points disappear, it was H4 and the calibration is done.
+*   If they persist, run `coggingLead 800` then `coggingLead 1210` in hand (2 minutes) to decide between the lead and the H36 δ.
+
+**Next run:** in the `7.4 Ripple` block, H4 should no longer appear (only cogging orders); lead ≈ 1.2–1.3 ms; in-hand check of the 2 points.

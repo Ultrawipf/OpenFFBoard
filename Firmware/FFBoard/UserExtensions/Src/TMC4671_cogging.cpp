@@ -1793,7 +1793,14 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		if (tier_coherent[t]) {
 			for (uint8_t i = 0; i < COGGING_HARMONICS_COUNT; i++) {
 				const float a0 = tmc.cogging_harmonics[i].amplitude;
-				if (a0 > 0.0f && ((float)tmc.cogging_harmonics[i].order * cur_tier_vel <= f_gate_hz)) {
+				// C30: speed_delta only for cogging orders (multiples of the main cogging order, e.g. 36/72/108),
+				// never for electrical / eccentricity orders (run #10: H4 got delta -4.3 and catches reappeared),
+				// and only from tiers where k*f >= 3 Hz (below, the amplitude reflects tracking, not torque).
+				const uint16_t ord = tmc.cogging_harmonics[i].order;
+				const uint16_t main_ord = tmc.cogging_harmonics[main_h].order;
+				const bool cogging_order = (main_ord > 0) && (ord % main_ord == 0);
+				const float f_h = (float)ord * cur_tier_vel;
+				if (a0 > 0.0f && cogging_order && f_h >= 3.0f && f_h <= f_gate_hz) {
 					// Per-harmonic coherence as well, so a noisy small harmonic does not enter its own fit
 					if (fabsf(tier_amps_dir[0][i] - tier_amps_dir[1][i]) > std::max<float>(1.5f, 0.25f * a0)) continue;
 					float amp_tier = 0.5f * (tier_amps_dir[0][i] + tier_amps_dir[1][i]);
@@ -1919,7 +1926,10 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		char src_name[NSRC][8];
 		int ns = 0;
 		if (lead_s3.ok) {
-			src_tau[ns] = lead_s3.tau; src_sig[ns] = lead_s3.sigma; src_use[ns] = true;
+			// C30: S3 scatters far more between runs (1.16 / 1.84 / 0.43 ms on runs #8-#10) than its in-run sigma
+			// says, while the tiers stay at 1.2-1.4 ms. Floor its sigma at 0.6 ms (observed run-to-run scatter) so
+			// it only weighs in when the tiers are missing.
+			src_tau[ns] = lead_s3.tau; src_sig[ns] = std::max<float>(lead_s3.sigma, 0.0006f); src_use[ns] = true;
 			snprintf(src_name[ns], sizeof(src_name[ns]), "S3");
 			ns++;
 		}
