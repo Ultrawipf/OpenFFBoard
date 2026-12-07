@@ -137,6 +137,31 @@ struct CoggingPassDft {
 	float r_s;
 };
 
+// C24/C26: S3 phase-lead measurement (Step 6), combined with the tier delays in Step 7
+struct CoggingLeadMeas {
+	bool ok = false;        // both S3 passes valid and signal present
+	float tau = 0.0f;       // s
+	float sigma = 1e30f;    // s
+	float quad_f = 0.0f;    // quadrature residual FWD (Iq)
+	float quad_b = 0.0f;    // quadrature residual BWD (Iq)
+};
+
+// C27: values gathered along the pipeline for the final summary block
+struct CoggingRunSummary {
+	float main_amp = 0.0f;
+	float main_phase = 0.0f;
+	uint16_t main_order = 0;
+	float scale = 1.0f;
+	float scale_res = 0.0f;
+	float lead_ms = 0.0f;
+	float lead_sigma_ms = 0.0f;
+	const char* lead_src = "default";
+	uint8_t ripple_applied = 0;
+	float worst_dt_max_us = 0.0f;
+	uint8_t tiers_used = 0;
+	uint8_t tiers_total = 0;
+};
+
 // Dedicated calibrator encapsulating the entire 8-stage cogging & multi-speed ripple pipeline
 class TMC4671CoggingCalibrator {
 public:
@@ -147,9 +172,15 @@ public:
 private:
 	TMC4671& tmc;
 	uint32_t last_en_check_tick = 0; // Per-instance timestamp for periodic TMC4671 ENABLE_IN polling.
+	CoggingLeadMeas lead_s3;         // C26: S3 result, consumed by profileMultiSpeedRipple()
+	CoggingRunSummary summary;       // C27: final summary block
 
 	// Shared calibration utilities & immediate E-stop safety
 	void broadcastLog(int val, const char* format, ...);
+	// C27: console formatting helpers
+	void logStep(int n, const char* title, const char* fmt = nullptr, ...);
+	void logResult(const char* fmt, ...);
+	void logSummary();
 	bool isEstopActive();
 	bool safeDelay(uint32_t ms);
 	void waitNextTick(uint32_t next_tick);
@@ -163,10 +194,13 @@ private:
 	bool extractHarmonics(const CoggingDftBuffers& buf, int& main_h, uint16_t& max_order, const char** err);
 	bool profileMultiSpeedRipple(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, CoggingTierBuffers& tierBuf, int main_h, const char** err);
 	bool calibrateScale(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, int main_h, const char** err);
+	// C26: Step 6, S3 phase-lead measurement at 30 RPM (before the speed tiers)
+	bool measurePhaseLead(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, int main_h, const char** err);
 	// C12/C13: one stabilized pass (HoldStart -> Ramp -> Settle -> Measure 1 rev -> RampDown -> HoldEnd),
-	// shared by the Step 4.2 tiers and the Step 4.5 scale fit. ff_scale scales the table feedforward.
+	// shared by the speed tiers, the scale fit and the S3 lead pass. ff_scale scales the table feedforward,
+	// lead_s (C26) applies the run-time phase lead k*2*pi*v_ref*lead_s to every harmonic of the feedforward.
 	bool runStabilizedPass(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, CoggingPassContext& ctx,
-		float signed_vel, float revs, float ff_scale, int main_h, CoggingPassDft& dft, CoggingPassStats& st, const char** err);
+		float signed_vel, float revs, float ff_scale, float lead_s, int main_h, CoggingPassDft& dft, CoggingPassStats& st, const char** err);
 	void initPassContext(const CoggingEncoderProfile& enc, const CoggingSysIdResult& sysid, int main_h, CoggingPassContext& ctx);
 	bool returnToCenter(const CoggingEncoderProfile& enc, CoggingSysIdResult& sysid, const char** err);
 };

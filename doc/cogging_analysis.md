@@ -1046,6 +1046,62 @@ Accepted if $-0.1 \le \tau \le 1.5$ ms and $\sigma_\tau < 0.3$ ms (then clipped 
 
 **C25 — Gated automatic `speed_delta`.** In `profileMultiSpeedRipple()`, for each harmonic, a least-squares line through the origin $A_t - A_0 = \delta\,(S(\omega_t) - S_0)$ is fitted over the valid tiers. $\delta$ is **applied** only if there are ≥ 3 tiers, $|\delta| > 3\sigma_\delta$, and $|\delta| \ge \max(2\ \text{Iq},\ 0.15\,A_0)$. It is clipped to $[-0.3A_0, 0.5A_0]$ and the base amplitude is re-based as $A_0' = A_0 - \delta S_0$ (R6). Otherwise `speed_delta` stays 0. Log: `Ripple fit H36: delta=… +-… Iq (n tiers) -> APPLIED / not significant`. Replay on run #7 (10/15/30/60 RPM): $\delta$ = 4.5 ± 2.9 Iq → rejected (the 60 RPM rise is not yet consistent with the flat 10–30 RPM tiers). This avoids a dedicated test campaign: as soon as the tiers show a clean trend, it is applied automatically.
 
-**In-hand A/B test of `coggingLead` (0 / 400 / 800 us):** no clear difference felt. Expected from the model: the residual of a lead error Δτ is $r \approx A\,k\,\omega\,\Delta\tau$. With A = 14.1 Iq and Tc = 257 Iq, Δτ = 0.8 ms gives 0.4 / 1.3 / 2.5 Iq at 10 / 30 / 60 RPM, i.e. < 1% of the dry friction below 60 RPM, below the tactile threshold. The uncompensated cogging itself is only ≈ 5.5% of Tc on this motor. The catches felt on peaks are therefore unlikely to come from the lead (a lead error gives a regular ripple growing with speed, not a localized catch). The S2 residual of run #7 (0.29 Iq at 12 RPM) bounds the calibration-loop delay at τ ≤ 0.45 ms. This motivated C24 (bench measurement instead of feel).
+**In-hand A/B test of `coggingLead` (0 / 400 / 800 us):** no clear difference felt. Expected from the model: the residual of a lead error Δτ is $r \approx A\,k\,\omega\,\Delta\tau$. With A = 14.1 Iq and Tc = 257 Iq, Δτ = 0.8 ms gives 0.4 / 1.3 / 2.5 Iq at 10 / 30 / 60 RPM, i.e. < 1% of the dry friction below 60 RPM, below the tactile threshold. The uncompensated cogging itself is only ≈ 5.5% of Tc on this motor. The catches felt on peaks are therefore unlikely to come from the lead (a lead error gives a regular ripple growing with speed, not a localized catch). This motivated C24 (bench measurement instead of feel). *(Correction, run #8: the bound τ ≤ 0.45 ms derived here from the S2 residual was wrong. The S2 FWD/BWD values are the in-phase projection, which carries no delay information. Run #8 measures τ ≈ 1.2 ms, see §11.18.)*
 
-**Next run:** confirm C22 (`Phase lead rejected` on noisy data, 0.8 ms kept); read the `Ripple fit` line (C25); read the S3 τ (C24, expected ≤ 0.45 ms) and check that the saved `coggingLead?` matches it after a reboot; next development step: instrument the source of the 3–4 tick delays (log per-phase `dtMax` and identify which task preempts the loop) before any more work on 60/90 RPM.
+**Next run:** confirm C22 (`Phase lead rejected` on noisy data, 0.8 ms kept); read the `Ripple fit` line (C25); read the S3 τ (C24) and check that the saved `coggingLead?` matches it after a reboot; next development step: instrument the source of the 3–4 tick delays (log per-phase `dtMax` and identify which task preempts the loop) before any more work on 60/90 RPM.
+
+---
+
+### 11.18 Eighth Hardware Run (C22, C24, C25) and Pipeline Rework (C26, C27)
+
+**Findings.**
+
+*   **M1 — Static table and scale are reproducible.** H36: 14.1 / 0.57 rad (run #7: 14.1 / 0.58). Scale 1.0149 (run #7: 1.0156), residual 0.23 Iq. Loop jitter unchanged (≈ 99 us RMS, `dtMax` up to 957 us).
+*   **M2 — The phase lead is ≈ 1.2 ms, not 0.8 ms.** Three independent estimates agree:
+    *   S3 at 30 RPM: τ = 1.16 ± 0.33 ms. The quadrature parts flip with the direction (+1.34 / −2.40 Iq), which is the delay signature. It was rejected only because σ = 0.33 ms is just above the 0.3 ms limit.
+    *   Tier delays 10 / 15 / 30 RPM: 1.47 / 0.89 / 1.33 ms. A line through the origin gives 1.26 ms.
+    *   The multi-tier line fit failed (τ = −1.92 ms) only because of 60 RPM (`phF-phB` = −0.60 rad, amplitudes 17.3 FWD vs 13.7 BWD: a timing artifact).
+    *   A plausible budget: current loop ≈ 0.6 ms (−3 dB at 280 Hz) + ZOH 0.125 ms + encoder read and loop latency.
+*   **M3 — C25 applied `speed_delta` on 2 unnamed secondary harmonics.** H36 was correctly rejected (δ = 1.1 ± 1.1 Iq). For small harmonics, the 2 Iq floor can be crossed by the noise of the incoherent 60 RPM tier.
+*   **M4 — Order of the dependent steps.** The tiers were measured with the table at scale 1.0 and **no** phase lead, while the scale and the lead were identified afterwards. The tier residuals therefore did not describe the final compensation. (The question was raised by the user.)
+
+**Is the order an algorithm error?** Partly yes. The right order follows from the dependencies between the quantities:
+
+| Quantity | Depends on | Must be measured |
+| :--- | :--- | :--- |
+| Table (A, φ per harmonic) | nothing (speed ≈ 0: lead and ripple have no effect) | first |
+| Scale | table | after the table, at low speed (12 RPM: lead effect ≈ 0.3%, negligible) |
+| Lead τ | table and scale (signal $A_{eff}\,k\,\omega\,\tau$) | after the scale, at a medium speed, **without** lead (raw delay) |
+| Ripple δ(ω) and τ refinement | table, scale and lead | last, with all of them applied |
+
+The table itself must stay first and cannot use the lead or the scale: it is their reference (both are defined relative to it). The real error was to measure the tiers before the scale and the lead.
+
+**Changes.**
+
+| ID | Finding | Change |
+| :--- | :--- | :--- |
+| C26a | M4 | New pipeline order in `run()`: 4 table → 5 scale (`calibrateScale()`, now only the scale) → 6 S3 lead (`measurePhaseLead()`, new) → 7 tiers (`profileMultiSpeedRipple()`). `runStabilizedPass()` gets a `lead_s` argument and applies the run-time phase lead (k·2π·v_ref·lead, capped at ±1 rad per harmonic) to the calibration feedforward. The tiers run with the final scale and the provisional lead (S3 if plausible: 0–1.5 ms and σ < 0.6 ms; otherwise the current value). Reconstruction of the cogging seen at each tier: applied feedforward (with lead) + residual, divided by the scale, so the per-tier phase contains the **total** delay and the amplitude is comparable with A0. |
+| C26b | M2 | Phase lead = inverse-variance weighted mean of S3 and the coherent tiers. Per-tier delay σ_t = max(0.05 rad, FWD/BWD asymmetry / A) / (2·w_k). Model through the origin. Up to 2 outliers removed one by one (> 3 combined σ). σ is inflated by the Birge ratio if the scatter exceeds the σ values. Accepted if ≥ 2 sources, 0–1.5 ms, σ < 0.25 ms and σ < 30%; otherwise default 0.8 ms. Replays: run #8 → 1.23 ± 0.16 ms (60 RPM dropped, z = 4.7), accepted; run #6 → 1.04 ± 0.14 ms (90 RPM dropped), accepted; run #7 (no S3) → 1.61 ± 0.31 ms, rejected. Replaces the C14/C16/C21/C22 line fit with offset. |
+| C26c | M3 | Ripple: a tier enters the δ fit only if its main harmonic is FWD/BWD-coherent (asymmetry ≤ max(2 Iq, 15% A0)); each harmonic must also be coherent itself (≤ max(1.5 Iq, 25% A0)). Every applied harmonic is logged with order, A0, δ, σ and number of tiers. |
+| C27 | — | Console layout. One header per step `== STEP n/8  Title ==`, sub-steps `-- n.m`, indented details, `   -> result`, `   ! warning`. No square brackets (the configurator mis-renders them). Tier passes: one line per pass (settle, error, Iq, jitter, max period); settle thresholds printed only when they differ from the reference. Final `== SUMMARY ==` block (harmonic, scale, lead and its source, ripple, tiers used, worst loop period). |
+
+**Expected console (structure).**
+
+```
+=== COGGING CALIBRATION ===
+== STEP 1/8  Encoder  (External, CPR 4194304) ==
+== STEP 2/8  System identification  (breakout, inertia, friction) ==
+-- 2.1 / 2.2 / 2.3 ...
+== STEP 3/8  Tracking validation ==
+== STEP 4/8  Static cogging table ==
+== STEP 5/8  Cogging scale fit ==
+== STEP 6/8  Phase lead measurement  (H36, 30 RPM, no lead applied) ==
+== STEP 7/8  Speed tiers  (..., scale 1.015, lead 1.16 ms) ==
+-- 7.1 Passes / 7.2 Inertia fit / 7.3 Main harmonic per tier / 7.4 Ripple / 7.5 Phase lead
+== STEP 8/8  Save and return to center ==
+== SUMMARY ==
+```
+
+**Cost:** unchanged (same passes, reordered). **Not compiled** (no ARM toolchain locally).
+
+**Next run:** with the tiers run at lead ≈ 1.16 ms, the 10–30 RPM tier delays should be ≈ the total delay (≈ 1.2 ms). The 60 RPM tier should be marked `INCOHERENT` if it stays asymmetric. Check that the final lead is accepted (≈ 1.2 ms) and that `coggingLead?` returns it after a reboot. The `7.4 Ripple` lines name every applied harmonic.
