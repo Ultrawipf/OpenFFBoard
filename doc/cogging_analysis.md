@@ -1105,3 +1105,47 @@ The table itself must stay first and cannot use the lead or the scale: it is the
 **Cost:** unchanged (same passes, reordered). **Not compiled** (no ARM toolchain locally).
 
 **Next run:** with the tiers run at lead ≈ 1.16 ms, the 10–30 RPM tier delays should be ≈ the total delay (≈ 1.2 ms). The 60 RPM tier should be marked `INCOHERENT` if it stays asymmetric. Check that the final lead is accepted (≈ 1.2 ms) and that `coggingLead?` returns it after a reboot. The `7.4 Ripple` lines name every applied harmonic.
+
+---
+
+### 11.19 Ninth Hardware Run (C26, C27) and Fixes (C28, C29)
+
+**Findings.**
+
+*   **N1 — In-hand feel clearly better.** The new console (C27) makes the run readable at a glance. Scale 0.9917, residual at scale 1: −0.13 Iq (from +15.91 at scale 0).
+*   **N2 — The phase lead is ≈ 1.8 ms and was rejected only by the 1.5 ms upper bound.**
+    *   Measured: S3 1.84 ± 0.23 ms; tiers 10 / 15 / 60 RPM at 1.43 / 1.73 / 1.86 ms. The weighted result is 1.83 ± 0.12 ms, from 4 consistent sources.
+    *   It was rejected as "out of 0-1.5 ms" and the 0.8 ms default was kept.
+    *   The same bound made the tiers run at 0.8 ms instead of the S3 value. This is harmless for the measurement, because the reconstruction adds the applied lead back.
+    *   Run #8 vs run #9: the 10 RPM tier is identical (1.47 / 1.43 ms); the two S3 values (1.16 / 1.84 ms) agree within 1.7 σ.
+    *   Plausible budget: current loop ≈ 0.6 ms + BiSS-C frame from the previous tick 0.25 ms + ZOH 0.125 ms + TMC4671 + loop latency.
+*   **N3 — Ripple δ = +4.6 Iq applied on H36, on a fragile basis.** Only 3 tiers were used (30 RPM was INCOHERENT), so the slope rests entirely on 60 RPM. There, the growth is of the same size as the subtracted inertia term (`|JA|` 6–8 Iq). The better feel of this run comes from this δ: the lead stayed at 0.8 ms and the scale is nearly unchanged.
+*   **N4 — Systematic J fit bias.**
+    *   `J_fit / J_SysID` = 0.07 / 0.10 / 0.09 on runs #7 / #8 / #9.
+    *   `|JA|` grows as ω² (×4.1 from 30 to 60 RPM, for ×4 in ω²) while `|U|` does not follow. Replay of run #9: `|A|/ω²` = 7.16e-4 at 30 RPM and 7.37e-4 at 60 RPM, a 3 % spread.
+    *   An acceleration ∝ ω² that no torque explains is the signature of an **angle-fixed position ripple** on H36 (≈ 13 arcsec, ≈ 40 counts), seen through the second difference. Possible causes: an encoder error or a twist between rotor and encoder. This is a hypothesis, to be confirmed.
+    *   Consequences if it is true:
+        *   the static table is unaffected (A ≈ 0 at 3 RPM);
+        *   subtracting J·A at 30–90 RPM fabricates a speed-dependent amplitude, i.e. a false ripple (N3);
+        *   S3 is slightly biased (J·A ≈ 1.5–2 Iq at 30 RPM);
+        *   it explains the incoherent 90 RPM tier (`|JA|` = 56).
+
+**Fixes.**
+
+| ID | Finding | Change |
+| :--- | :--- | :--- |
+| C28 | N2 | Lead upper bound raised from 1.5 to **2.5 ms** everywhere:<br>- `COGGING_LEAD_MAX_US` = 2500 and a new `COGGING_LEAD_MAX_S` (`TMC4671.h`);<br>- flash restore range and `coggingLead` command (0–2500 us);<br>- clip in `applyTorqueWithAnticogging()`;<br>- provisional S3 lead for the tiers, and acceptance of the weighted result, in `profileMultiSpeedRipple()`.<br>The ±1 rad per-harmonic cap still protects the high orders. On run #9: 1.83 ± 0.12 ms would be accepted and saved. |
+| C28b | — | Summary cosmetics: the scale line shows the residual **measured** at scale 1, since the residual of the 2-point fit is 0 by construction. A default lead is shown without "+-0.00". |
+| C29 | N3, N4 | J·A diagnostic in step 7.3: each tier logs `A(J=0)`, `A(J)` and `|A|/w2`.<br>Test over the 30–60 RPM tiers: if the spread of `|A|/w2` is < 25 % **and** `J_fit/J_SysID` < 0.3, the log reads `angle-fixed position error suspected` and every ripple δ is **blocked** (logged as `blocked (J*A bias suspected)`). The result is shown in the summary (`J diagnostic`).<br>Replay of run #9: spread 3 %, ratio 0.09 → suspected, δ = +4.6 blocked. |
+
+**Note on the feel.** With C29, the δ that improved the feel on run #9 will be blocked, and the lead (≈ 1.8 ms) will be applied instead.
+
+*   If the feel gets worse, the δ was compensating something real. In that case, the J·A model is wrong, not the δ (e.g. the run-time path does not see the angle-fixed error the same way).
+*   Compare `A(J=0)` across the tiers: if it is flat, the cogging really is speed-independent and the lead alone should be enough.
+
+**Next run:**
+*   lead ≈ 1.8 ms accepted, and `coggingLead?` ≈ 1830 after a reboot;
+*   the `J*A check` line (spread, ratio);
+*   whether the ripple δ is blocked;
+*   `A(J=0)` vs `A(J)` per tier;
+*   in-hand comparison with run #9.

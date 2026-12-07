@@ -2011,7 +2011,7 @@ void TMC4671::applyTorqueWithAnticogging(int16_t power, bool highRate4kHz){
 		float speed_factor = abs_vel / (abs_vel + COGGING_RIPPLE_CORNER_VEL);
 
 		// 3. Predictive phase-lead pre-factor with per-harmonic ±1.0 rad cap (<90 deg) to prevent over-phasing
-		float eff_lead_time = clip<float, float>(this->cogging_phase_lead_time, 0.0f, 0.0015f);
+		float eff_lead_time = clip<float, float>(this->cogging_phase_lead_time, 0.0f, COGGING_LEAD_MAX_S);
 		float base_angle_rad = pos_f * (2.0f * PI);
 		float lead_rad_per_order = (2.0f * PI) * turn_vel_filtered * eff_lead_time;
 
@@ -3177,7 +3177,7 @@ void TMC4671::registerCommands(){
 	registerCommand("coggingScale", TMC4671_commands::coggingScale, "Cogging compensation scale (0-100)",CMDFLAG_GET | CMDFLAG_SET);
 	registerCommand("coggingSpeedP", TMC4671_commands::coggingSpeedP, "Manual speed loop P gain for cogging",CMDFLAG_GET | CMDFLAG_SET);
 	registerCommand("coggingSpeedI", TMC4671_commands::coggingSpeedI, "Manual speed loop I gain for cogging",CMDFLAG_GET | CMDFLAG_SET);
-	registerCommand("coggingLead", TMC4671_commands::coggingLead, "Cogging phase lead time in us (0-1500, 0 = off)",CMDFLAG_GET | CMDFLAG_SET);
+	registerCommand("coggingLead", TMC4671_commands::coggingLead, "Cogging phase lead time in us (0-2500, 0 = off)",CMDFLAG_GET | CMDFLAG_SET);
 #endif
 }
 

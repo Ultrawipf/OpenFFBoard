@@ -750,7 +750,8 @@ private:
 	float cogging_phase_lead_time = 0.0008f; // Predictive phase-lead time (seconds) calibrated on high-speed passes
 	static constexpr float COGGING_LEAD_DEFAULT_S = 0.0008f; // Default when nothing valid is stored
 	static constexpr uint16_t COGGING_LEAD_MIN_US = 0;        // Accepted stored range (0 = lead off, for A/B tests)
-	static constexpr uint16_t COGGING_LEAD_MAX_US = 1500;
+	static constexpr uint16_t COGGING_LEAD_MAX_US = 2500;     // C28: raised from 1500 (runs #8/#9 measured 1.2-1.8 ms)
+	static constexpr float COGGING_LEAD_MAX_S = 0.0025f;
 	void saveCoggingParams(); // Persist enable flag, scale and phase lead (C15)
 	static constexpr float COGGING_RIPPLE_CORNER_VEL = 0.6f; // Corner speed (0.6 turns/s = 36 RPM) for RL/PI asymptotic ripple model
 	uint32_t last_turn_us = 0;

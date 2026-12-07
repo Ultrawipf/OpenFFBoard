@@ -142,8 +142,16 @@ void TMC4671CoggingCalibrator::logResult(const char* fmt, ...) {
 void TMC4671CoggingCalibrator::logSummary() {
 	broadcastLog(0, "== SUMMARY ==");
 	broadcastLog(0, "   Main harmonic : H%u  A=%.1f Iq  phase=%.2f rad", summary.main_order, summary.main_amp, summary.main_phase);
-	broadcastLog(0, "   Scale         : %.4f  (residual %.2f Iq)", summary.scale, summary.scale_res);
-	broadcastLog(0, "   Phase lead    : %.2f ms +-%.2f ms  (%s)", summary.lead_ms, summary.lead_sigma_ms, summary.lead_src);
+	broadcastLog(0, "   Scale         : %.4f  (residual at scale 1: %+.2f Iq)", summary.scale, summary.scale_res);
+	if (summary.lead_sigma_ms > 0.0f) {
+		broadcastLog(0, "   Phase lead    : %.2f ms +-%.2f ms  (%s)", summary.lead_ms, summary.lead_sigma_ms, summary.lead_src);
+	} else {
+		broadcastLog(0, "   Phase lead    : %.2f ms  (%s)", summary.lead_ms, summary.lead_src);
+	}
+	if (summary.j_ratio > 0.0f) {
+		broadcastLog(0, "   J diagnostic  : |JA|/w^2 spread %.0f%%  J_fit/J_SysID %.2f%s", summary.ja_w2_spread_pct, summary.j_ratio,
+			summary.j_bias_suspected ? "  (angle-fixed bias suspected)" : "");
+	}
 	broadcastLog(0, "   Ripple delta  : %u harmonic(s) applied", (unsigned)summary.ripple_applied);
 	broadcastLog(0, "   Speed tiers   : %u/%u used for the fits", (unsigned)summary.tiers_used, (unsigned)summary.tiers_total);
 	broadcastLog(0, "   Loop timing   : worst dtMax %.0f us (nominal 250 us)", summary.worst_dt_max_us);
@@ -1471,7 +1479,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	const float tier_revs[NT] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
 	// C26: provisional lead for the tier passes. The tiers then measure the REMAINING delay (tau - lead), and the
 	// total per-tier delay is lead + remainder. S3 is used if it is plausible, else the current value (default).
-	const float tier_lead_s = (lead_s3.ok && lead_s3.tau >= 0.0f && lead_s3.tau <= 0.0015f && lead_s3.sigma < 0.0006f)
+	const float tier_lead_s = (lead_s3.ok && lead_s3.tau >= 0.0f && lead_s3.tau <= TMC4671::COGGING_LEAD_MAX_S && lead_s3.sigma < 0.0006f)
 		? lead_s3.tau : tmc.cogging_phase_lead_time;
 	const float tier_scale = std::max<float>(0.05f, tmc.cogging_scale);
 	logStep(7, "Speed tiers", "(%.0f/%.0f/%.0f/%.0f/%.0f RPM, cap %.0f, scale %.3f, lead %.2f ms)",
@@ -1633,6 +1641,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	if (den_a2 > 1.0f) {
 		float j_fit = num_j / den_a2;
 		float j_ratio = j_fit / std::max<float>(1e-4f, sysid.J_phys);
+		summary.j_ratio = j_ratio;
 		// C2: significance of the slope from the existing sums. LS residual: res = sum|U'|^2 - num^2/den.
 		// Real degrees of freedom: 2 per complex point, minus 2 per centered (d, k) group, minus 1 for J.
 		float res_fit = std::max<float>(0.0f, sum_u2 - (num_j * num_j) / den_a2);
@@ -1712,6 +1721,10 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	float tier_tau_sig[NT] = {};
 	bool tier_tau_have[NT] = {};
 	bool tier_coherent[NT] = {};
+	// C29: |A| / w^2 per tier (main harmonic, FWD/BWD mean) and amplitude reconstructed without J*A
+	float tier_a_w2[NT] = {};
+	float tier_amp_j0[NT] = {};
+	float tier_amp_main[NT] = {};
 
 	// Reconstruct the cogging seen at each tier using real J_eff (R4: no J_im).
 	// C26: the tiers ran with the APPLIED feedforward s*A*sin(k*theta + lead_k + phi) (final scale, provisional
@@ -1748,6 +1761,11 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 				// which the run-time path also multiplies by cogging_scale.
 				tier_amps_dir[d][i] = sqrtf(re_tot * re_tot + im_tot * im_tot) / tier_scale;
 				if (i == (uint8_t)main_h) {
+					// C29: same reconstruction without the inertia term (J = 0)
+					const float re0 = (ff_a * sinf(ff_p)) + U_c[t][d][i];
+					const float im0 = (ff_a * cosf(ff_p)) + U_s[t][d][i];
+					tier_amp_j0[t] += 0.5f * sqrtf(re0 * re0 + im0 * im0) / tier_scale;
+					tier_a_w2[t] += 0.5f * sqrtf(A_c[t][d][i] * A_c[t][d][i] + A_s[t][d][i] * A_s[t][d][i]);
 					tier_phase_main[d] = atan2f(re_tot, im_tot);
 					main_u_mag[d] = sqrtf(U_c[t][d][i] * U_c[t][d][i] + U_s[t][d][i] * U_s[t][d][i]);
 					main_ja_mag[d] = fabsf(J_eff) * sqrtf(A_c[t][d][i] * A_c[t][d][i] + A_s[t][d][i] * A_s[t][d][i]);
@@ -1760,6 +1778,11 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		float ds = s_val - s0_calib;
 		const float a0_main = tmc.cogging_harmonics[main_h].amplitude;
 		float main_amp_tier = 0.5f * (tier_amps_dir[0][main_h] + tier_amps_dir[1][main_h]);
+		tier_amp_main[t] = main_amp_tier;
+		{
+			const float w_rad = 2.0f * PI * cur_tier_vel;
+			tier_a_w2[t] = (w_rad > 1e-3f) ? tier_a_w2[t] / (w_rad * w_rad) : 0.0f;
+		}
 		// C1c: amplitude sanity bound grows with S(w): A0 * (1.3 + S)
 		bool tier_outlier = !(tier_used[t][0] && tier_used[t][1]) || (main_amp_tier > a0_main * (1.3f + s_val));
 		// C26: FWD/BWD coherence of the main harmonic. A real speed effect is symmetric; a timing artifact is not
@@ -1805,6 +1828,31 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			broadcastLog(0, "      %s  |U| %.1f  |JA| %.1f  |U-JA| %.1f%s",
 				d == 0 ? "FWD" : "BWD", main_u_mag[d], main_ja_mag[d], main_res_mag[d], tier_used[t][d] ? "" : "  EXCL");
 		}
+		// C29: amplitude with J = 0 vs with J_SysID, and |A|/w^2 (constant if the "acceleration" is an angle-fixed
+		// position error x0: A = k^2 * w^2 * x0, which no real torque explains)
+		broadcastLog(0, "      A(J=0) %.1f  A(J) %.1f  |A|/w2 %.2e", tier_amp_j0[t], main_amp_tier, tier_a_w2[t]);
+	}
+
+	// C29: angle-fixed position error test on the main harmonic. Over the coherent-or-not tiers with a usable
+	// acceleration (>= 30 RPM, |JA| meaningful), if |A|/w^2 is constant (spread < 25 %) AND the self-consistent J
+	// fit is far below SysID (ratio < 0.3), the measured acceleration is not caused by torque: it is a fixed
+	// position ripple (encoder error / rotor-encoder twist) seen through the second difference. Subtracting J*A
+	// then fabricates a speed-dependent amplitude, so the ripple delta must not be trusted (gate below).
+	{
+		float mn = 1e30f, mx = 0.0f; int n = 0;
+		for (int t = 0; t < NT; t++) {
+			if (!tier_dir_ok[t][0] || !tier_dir_ok[t][1] || tier_rpms[t] < 29.0f || tier_rpms[t] > 61.0f) continue;
+			if (tier_a_w2[t] <= 0.0f) continue;
+			mn = std::min<float>(mn, tier_a_w2[t]); mx = std::max<float>(mx, tier_a_w2[t]); n++;
+		}
+		if (n >= 2) {
+			const float mid = 0.5f * (mn + mx);
+			summary.ja_w2_spread_pct = (mid > 0.0f) ? 100.0f * (mx - mn) / mid : 0.0f;
+			summary.j_bias_suspected = summary.ja_w2_spread_pct < 25.0f && summary.j_ratio > 0.0f && summary.j_ratio < 0.3f;
+			broadcastLog(0, "   J*A check: |A|/w2 spread %.0f%% (30-60 RPM), J_fit/J_SysID %.2f%s",
+				summary.ja_w2_spread_pct, summary.j_ratio,
+				summary.j_bias_suspected ? " -> angle-fixed position error suspected" : "");
+		}
 	}
 	{
 		uint8_t n_tot = 0, n_used = 0;
@@ -1831,9 +1879,16 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 			const float delta = reg_num[i] / reg_den[i];
 			const float ss_res = std::max<float>(0.0f, reg_yy[i] - reg_num[i] * delta);
 			const float sigma_delta = sqrtf(ss_res / (float)(reg_cnt[i] - 1)) / sqrtf(reg_den[i]);
-			const bool significant = fabsf(delta) > 3.0f * sigma_delta && fabsf(delta) >= std::max<float>(2.0f, 0.15f * a0);
+			bool significant = fabsf(delta) > 3.0f * sigma_delta && fabsf(delta) >= std::max<float>(2.0f, 0.15f * a0);
 			const float delta_c = clip<float, float>(delta, -a0 * 0.3f, a0 * 0.5f);
 			eval_cnt++;
+			// C29: with an angle-fixed position error the amplitude growth is an artifact of J*A: do not apply
+			if (significant && summary.j_bias_suspected) {
+				broadcastLog(0, "   H%-3u delta %+5.1f +-%4.1f Iq  blocked (J*A bias suspected)",
+					tmc.cogging_harmonics[i].order, delta, sigma_delta);
+				significant = false;
+				continue;
+			}
 			// Log the main harmonic always, the others only when applied (keeps the console short)
 			if (i == (uint8_t)main_h || significant) {
 				broadcastLog(0, "   H%-3u A0 %5.1f  delta %+5.1f +-%4.1f Iq  (%u tiers)  %s",
@@ -1854,7 +1909,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 	//   - each coherent tier: tau_t = (ph_F - ph_B) / (2 w_k) +- sigma_t (total delay, lead already included)
 	// Model through the origin (a delay gives no phase at zero speed). Up to 2 outliers are removed one by one
 	// (|tau_i - mean_without_i| > 3 * combined sigma). sigma of the mean is inflated by the Birge ratio if the
-	// estimates scatter more than their sigmas. Accepted if >= 2 sources, 0-1.5 ms, sigma < 0.25 ms and < 30%.
+	// estimates scatter more than their sigmas. Accepted if >= 2 sources, 0-2.5 ms (C28), sigma < 0.25 ms and < 30%.
 	// Replays: run #8 1.23 +-0.16 ms (60 RPM dropped), run #6 1.04 +-0.14 ms, run #7 rejected (sigma 0.31 ms).
 	broadcastLog(0, "-- 7.5 Phase lead (S3 + coherent tiers, weighted)");
 	{
@@ -1916,7 +1971,7 @@ bool TMC4671CoggingCalibrator::profileMultiSpeedRipple(const CoggingEncoderProfi
 		const float sig_fin = fin.sig * std::max<float>(1.0f, birge);
 		const char* reject = nullptr;
 		if (fin.n < 2) reject = "< 2 sources";
-		else if (fin.m < 0.0f || fin.m > 0.0015f) reject = "out of 0-1.5 ms";
+		else if (fin.m < 0.0f || fin.m > TMC4671::COGGING_LEAD_MAX_S) reject = "out of 0-2.5 ms";
 		else if (sig_fin >= 0.00025f) reject = "sigma >= 0.25 ms";
 		else if (sig_fin >= 0.3f * fin.m) reject = "sigma >= 30%";
 		tau_lead_cnt = fin.n;
@@ -2018,9 +2073,13 @@ bool TMC4671CoggingCalibrator::calibrateScale(const CoggingEncoderProfile& enc, 
 
 	tmc.cogging_scale = optimalScaleFound;
 	tmc.cogging_enabled = true;
+	// C28: the 2-point fit passes through zero by construction (estimatedResidual ~ 0): report the residual
+	// actually measured at scale 1.0 instead, which is the real quality indicator of the table.
+	(void)estimatedResidual;
 	summary.scale = optimalScaleFound;
-	summary.scale_res = estimatedResidual;
-	logResult("Scale = %.4f  (residual %.2f Iq)", optimalScaleFound, estimatedResidual);
+	summary.scale_res = scale_ok[1] ? res_at_scale[1] : 0.0f;
+	logResult("Scale = %.4f  (measured residual at scale 1: %+.2f Iq, from %+.2f at scale 0)",
+		optimalScaleFound, res_at_scale[1], res_at_scale[0]);
 	return true;
 }
 

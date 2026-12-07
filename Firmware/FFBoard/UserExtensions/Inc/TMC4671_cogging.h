@@ -160,6 +160,10 @@ struct CoggingRunSummary {
 	float worst_dt_max_us = 0.0f;
 	uint8_t tiers_used = 0;
 	uint8_t tiers_total = 0;
+	// C29: J*A diagnostic
+	float j_ratio = 0.0f;          // J_fit / J_SysID (0 = not available)
+	float ja_w2_spread_pct = 0.0f; // relative spread of |A|/w^2 over the coherent tiers (%)
+	bool j_bias_suspected = false; // |A| ~ w^2 and J_fit << J_SysID: angle-fixed position error
 };
 
 // Dedicated calibrator encapsulating the entire 8-stage cogging & multi-speed ripple pipeline
