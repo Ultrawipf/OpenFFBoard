@@ -2,7 +2,7 @@
  * FFBWheel.cpp
  *
  *  Created on: 31.01.2020
- *      Author: Yannick / Lidders
+ *      Author: Yannick / Lidders / Vincent
  */
 
 #include <FFBHIDMain.h>
@@ -29,7 +29,7 @@ const FFBHIDMain::FFB_update_rates FFBHIDMain::ffbrates; // Default rates
  * setFFBEffectsCalc must be called in constructor of derived class to finish the setup
  */
 FFBHIDMain::FFBHIDMain(uint8_t axisCount,bool hidAxis32b) :
-		Thread("FFBMAIN", 256, 30),
+		Thread("FFBMAIN", 312, 30),
 		SelectableInputs(ButtonSource::all_buttonsources,AnalogSource::all_analogsources),
 		axisCount(axisCount),hidAxis32b(hidAxis32b)
 {
@@ -222,7 +222,7 @@ void FFBHIDMain::send_report(){
 	/*
 	 * Only send a new report if actually changed since last time or timeout and hid is ready
 	 */
-	if( (reportSendCounter > 100/usb_report_rate || reportHID->changed()) )
+	if( (reportSendCounter > HID_KEEPALIVE_MS/usb_report_rate || reportHID->changed()) )
 	{
 		tud_hid_report(0, reportHID->getBuffer(), reportHID->getLength());
 		reportHID->swap(); // Report has changed and was sent. Swap buffers.

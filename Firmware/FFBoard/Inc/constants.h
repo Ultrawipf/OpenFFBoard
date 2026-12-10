@@ -8,7 +8,7 @@
  * For more settings see target_constants.h in a target specific folder
  */
 
-static const uint8_t SW_VERSION_INT[3] = {1,17,1}; // Version as array. 8 bit each!
+static const uint8_t SW_VERSION_INT[3] = {1,18,1}; // Version as array. 8 bit each!
 #ifndef MAX_AXIS
 #define MAX_AXIS 2 // ONLY USE 2 for now else screws HID Reports
 #endif
@@ -114,6 +114,12 @@ static const uint8_t SW_VERSION_INT[3] = {1,17,1}; // Version as array. 8 bit ea
 
 #if (defined(FLASH_OTP_BASE) && defined(FLASH_OTP_END)) || (defined(I2C_EEPROM_OTP_ADR) && defined(I2C_PORT_EEPROM))
 #define OTPMEMORY
+#endif
+
+#ifdef CANBUS
+#ifndef CAN_CMD_BASE_ID
+#define CAN_CMD_BASE_ID 0x100 // Base CAN id for the command interface (uses ids CAN_CMD_BASE_ID .. CAN_CMD_BASE_ID+5). Override in target_constants.h if needed.
+#endif
 #endif
 
 

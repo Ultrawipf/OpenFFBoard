@@ -9,6 +9,7 @@
 #include "HidCommandInterface.h"
 #include "CommandHandler.h"
 #include "critical.hpp"
+#include "FFBHIDMain.h"
 
 /***********************
  * HID Command Interface
@@ -39,17 +40,30 @@ bool HID_CommandInterface::getNewCommands(std::vector<ParsedCommand>& commands){
 void HID_CommandInterface::Run(){
 	while(true){
 		this->WaitForNotification();
-		for(HID_CMD_Data_t& rep : outBuffer){
+		// Take the queued reports so other threads can keep appending while we wait for the endpoint
+		std::vector<HID_CMD_Data_t> sendBuffer;
+		outBufferMutex.Lock();
+		sendBuffer.swap(outBuffer);
+		outBufferMutex.Unlock();
+
+		for(HID_CMD_Data_t& rep : sendBuffer){
 			while(!tud_hid_n_ready(0)){
 				Delay(1);
 			}
 			this->sendHidCmd(&rep);
 		}
-		outBuffer.clear();
-		if(outBuffer.capacity() > 20){
-			outBuffer.shrink_to_fit();
-		}
 	}
+}
+
+/**
+ * Appends a report to the output queue. Thread safe. Drops the report if the queue is full
+ */
+void HID_CommandInterface::pushOut(const HID_CMD_Data_t& data){
+	outBufferMutex.Lock();
+	if(this->outBuffer.size() < maxQueuedReplies){
+		this->outBuffer.push_back(data);
+	}
+	outBufferMutex.Unlock();
 }
 
 /**
@@ -59,18 +73,35 @@ bool HID_CommandInterface::waitingToSend(){
 	return !this->outBuffer.empty();
 }
 
+/**
+ * True if the host collects reports from the HID IN endpoint.
+ * The host only polls the endpoint while a program has the HID device open (Linux).
+ * The gamepad report is resent periodically so if the endpoint stays busy without a completed transfer nobody reads it.
+ */
+bool HID_CommandInterface::hostPolling(){
+	return tud_hid_n_ready(0) || (HAL_GetTick() - lastTxCompleteTime) < 2*FFBHIDMain::HID_KEEPALIVE_MS;
+}
+
 bool HID_CommandInterface::readyToSend(){
-	return this->outBuffer.size() < maxQueuedReplies;
+	// Broadcasts are dropped in sendReplies if not polled so do not block other interfaces
+	return !hostPolling() || this->outBuffer.size() < maxQueuedReplies;
 }
 
 void HID_CommandInterface::sendReplies(const std::vector<CommandResult>& results,CommandInterface* originalInterface){
+	if(originalInterface != this && !hostPolling()){
+		return; // Nobody reads HID reports. Do not queue broadcasts from other interfaces
+	}
 
 	for(const CommandResult& result : results){
 		const std::vector<CommandReply>& replies = result.reply;
 		if(result.type == CommandStatus::NO_REPLY) // Normally not possible at this point.
 			continue;
 
-		if( (originalInterface != this && enableBroadcastFromOtherInterfaces) || ( result.type == CommandStatus::OK && replies.empty() ) || (result.type == CommandStatus::ERR && replies.empty()) ){ // Request was sent by a different interface
+		if(originalInterface != this && !enableBroadcastFromOtherInterfaces){
+			continue; // Skip
+		}
+
+		if(( result.type == CommandStatus::OK && replies.empty() ) || (result.type == CommandStatus::ERR && replies.empty()) ){ // Request was sent by a different interface
 			if(this->outBuffer.size() > maxQueuedRepliesBroadcast){
 				continue; // for now we just throw away broadcasts if the buffer contains too many pending replies.
 			}
@@ -146,11 +177,14 @@ void HID_CommandInterface::queueReplyValues(const CommandReply& reply,const Pars
 		return;
 
 	}
-	this->outBuffer.push_back(hidReply);
+	// Async broadcasts (CommandInterface::broadcastCommandReplyAsync) call sendReplies() without checking
+	// readyToSend() first, and Run() can block indefinitely in tud_hid_n_ready() if nothing on the host is
+	// reading the vendor HID report - pushOut() caps the queue so it can not grow without bound in that case.
+	this->pushOut(hidReply);
 }
 
 void HID_CommandInterface::transferComplete(uint8_t itf, uint8_t const* report, uint8_t len){
-
+	lastTxCompleteTime = HAL_GetTick();
 }
 
 
@@ -182,7 +216,7 @@ void HID_CommandInterface::hidCmdCallback(HID_CMD_Data_t* data){
 		if(cmd.target == nullptr || !(cmd.target->isValidCommandId(cmd.cmdId, CMDFLAG_STR_ONLY))){
 			data->type = HidCmdType::notFound;
 			//sendHidCmd(data); // Send back error
-			this->outBuffer.push_back(*data);
+			this->pushOut(*data);
 			this->Notify();
 			return;
 		}
@@ -193,10 +227,10 @@ void HID_CommandInterface::hidCmdCallback(HID_CMD_Data_t* data){
 		for(CommandHandler* handler : handlers){
 			ParsedCommand newCmd = cmd;
 			newCmd.target = handler;
-			if(newCmd.target == nullptr || !(cmd.target->isValidCommandId(cmd.cmdId, CMDFLAG_STR_ONLY))){
+			if(newCmd.target == nullptr || !(newCmd.target->isValidCommandId(cmd.cmdId, CMDFLAG_STR_ONLY))){
 				data->type = HidCmdType::notFound;
 				//sendHidCmd(data); // Send back error
-				this->outBuffer.push_back(*data);
+				this->pushOut(*data);
 				this->Notify();
 				return;
 			}
