@@ -55,6 +55,7 @@ var class_f_f_b_h_i_d_main =
     [ "ffb_rate_counter", "class_f_f_b_h_i_d_main.html#a039d7eadb540b718d3050b746629084a", null ],
     [ "ffb_rate_divider", "class_f_f_b_h_i_d_main.html#a40d2a8a9d5e83f4418d8f5d09f1fb7d2", null ],
     [ "ffbrates", "class_f_f_b_h_i_d_main.html#a67411ec457af7e7e87fc450d70521a9b", null ],
+    [ "HID_KEEPALIVE_MS", "class_f_f_b_h_i_d_main.html#a941f67cdb8abc0d5b5c582cc2c406ffd", null ],
     [ "hidAxis32b", "class_f_f_b_h_i_d_main.html#a4c4af06b27983df091742e6e92a445f6", null ],
     [ "hidCommands", "class_f_f_b_h_i_d_main.html#ae98362955d482ea648b63e1e2e1d584d", null ],
     [ "lastEstop", "class_f_f_b_h_i_d_main.html#a73624c363c9fb99879b04dbb7ccf5393", null ],

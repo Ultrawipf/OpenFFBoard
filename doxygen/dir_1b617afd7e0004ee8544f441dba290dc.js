@@ -11,6 +11,7 @@ var dir_1b617afd7e0004ee8544f441dba290dc =
     [ "EncoderBissC.h", "_encoder_biss_c_8h.html", "_encoder_biss_c_8h" ],
     [ "EncoderLocal.h", "_encoder_local_8h.html", "_encoder_local_8h" ],
     [ "EncoderSSI.h", "_encoder_s_s_i_8h.html", "_encoder_s_s_i_8h" ],
+    [ "EncoderTW39.h", "_encoder_t_w39_8h.html", "_encoder_t_w39_8h" ],
     [ "FFBHIDExt.h", "_f_f_b_h_i_d_ext_8h.html", "_f_f_b_h_i_d_ext_8h" ],
     [ "FFBHIDMain.h", "_f_f_b_h_i_d_main_8h.html", "_f_f_b_h_i_d_main_8h" ],
     [ "FFBJoystick.h", "_f_f_b_joystick_8h.html", "_f_f_b_joystick_8h" ],

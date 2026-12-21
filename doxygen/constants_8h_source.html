@@ -111,7 +111,7 @@ $(function(){initNavTree('constants_8h_source.html',''); initResizable(true); })
 <div class="line"><a id="l00008" name="l00008"></a><span class="lineno">    8</span><span class="comment"> * For more settings see target_constants.h in a target specific folder</span></div>
 <div class="line"><a id="l00009" name="l00009"></a><span class="lineno">    9</span><span class="comment"> */</span></div>
 <div class="line"><a id="l00010" name="l00010"></a><span class="lineno">   10</span> </div>
-<div class="line"><a id="l00011" name="l00011"></a><span class="lineno"><a class="line" href="constants_8h.html#ab7537ddcca251e52a113e28417d4c5cf">   11</a></span><span class="keyword">static</span> <span class="keyword">const</span> uint8_t <a class="code hl_variable" href="constants_8h.html#ab7537ddcca251e52a113e28417d4c5cf">SW_VERSION_INT</a>[3] = {1,17,1}; <span class="comment">// Version as array. 8 bit each!</span></div>
+<div class="line"><a id="l00011" name="l00011"></a><span class="lineno"><a class="line" href="constants_8h.html#ab7537ddcca251e52a113e28417d4c5cf">   11</a></span><span class="keyword">static</span> <span class="keyword">const</span> uint8_t <a class="code hl_variable" href="constants_8h.html#ab7537ddcca251e52a113e28417d4c5cf">SW_VERSION_INT</a>[3] = {1,18,1}; <span class="comment">// Version as array. 8 bit each!</span></div>
 <div class="line"><a id="l00012" name="l00012"></a><span class="lineno">   12</span><span class="preprocessor">#ifndef MAX_AXIS</span></div>
 <div class="line"><a id="l00013" name="l00013"></a><span class="lineno">   13</span><span class="preprocessor">#define MAX_AXIS 2 </span><span class="comment">// ONLY USE 2 for now else screws HID Reports</span></div>
 <div class="line"><a id="l00014" name="l00014"></a><span class="lineno">   14</span><span class="preprocessor">#endif</span></div>
@@ -219,8 +219,14 @@ $(function(){initNavTree('constants_8h_source.html',''); initResizable(true); })
 <div class="line"><a id="l00116" name="l00116"></a><span class="lineno">  116</span><span class="preprocessor">#define OTPMEMORY</span></div>
 <div class="line"><a id="l00117" name="l00117"></a><span class="lineno">  117</span><span class="preprocessor">#endif</span></div>
 <div class="line"><a id="l00118" name="l00118"></a><span class="lineno">  118</span> </div>
-<div class="line"><a id="l00119" name="l00119"></a><span class="lineno">  119</span> </div>
-<div class="line"><a id="l00120" name="l00120"></a><span class="lineno">  120</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00119" name="l00119"></a><span class="lineno">  119</span><span class="preprocessor">#ifdef CANBUS</span></div>
+<div class="line"><a id="l00120" name="l00120"></a><span class="lineno">  120</span><span class="preprocessor">#ifndef CAN_CMD_BASE_ID</span></div>
+<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span><span class="preprocessor">#define CAN_CMD_BASE_ID 0x100 </span><span class="comment">// Base CAN id for the command interface (uses ids CAN_CMD_BASE_ID .. CAN_CMD_BASE_ID+5). Override in target_constants.h if needed.</span></div>
+<div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span> </div>
+<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span> </div>
+<div class="line"><a id="l00126" name="l00126"></a><span class="lineno">  126</span><span class="preprocessor">#endif</span></div>
 <div class="ttc" id="aconstants_8h_html_ab7537ddcca251e52a113e28417d4c5cf"><div class="ttname"><a href="constants_8h.html#ab7537ddcca251e52a113e28417d4c5cf">SW_VERSION_INT</a></div><div class="ttdeci">static const uint8_t SW_VERSION_INT[3]</div><div class="ttdef"><b>Definition</b> <a href="#l00011">constants.h:11</a></div></div>
 </div><!-- fragment --></div><!-- contents -->
 </div><!-- doc-content -->

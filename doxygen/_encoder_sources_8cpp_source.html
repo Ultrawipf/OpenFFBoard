@@ -113,33 +113,38 @@ $(function(){initNavTree('_encoder_sources_8cpp_source.html',''); initResizable(
 <div class="line"><a id="l00010" name="l00010"></a><span class="lineno">   10</span><span class="preprocessor">#include &quot;<a class="code" href="_mt_encoder_s_p_i_8h.html">MtEncoderSPI.h</a>&quot;</span></div>
 <div class="line"><a id="l00011" name="l00011"></a><span class="lineno">   11</span><span class="preprocessor">#include &quot;<a class="code" href="_encoder_biss_c_8h.html">EncoderBissC.h</a>&quot;</span></div>
 <div class="line"><a id="l00012" name="l00012"></a><span class="lineno">   12</span><span class="preprocessor">#include &quot;<a class="code" href="_encoder_s_s_i_8h.html">EncoderSSI.h</a>&quot;</span></div>
-<div class="line"><a id="l00013" name="l00013"></a><span class="lineno">   13</span><span class="comment">// 0-63 valid ids</span></div>
-<div class="line"><a id="l00014" name="l00014"></a><span class="lineno">   14</span><span class="preprocessor">#ifndef ENCODERSOURCES_DEFAULT_OVERRIDE</span></div>
-<div class="line"><a id="l00015" name="l00015"></a><span class="lineno">   15</span>std::vector&lt;class_entry&lt;Encoder&gt;&gt; <span class="keyword">const</span> <a class="code hl_variable" href="class_encoder.html#af67ff4bb229901b96416060a6d5fcf25">Encoder::all_encoders</a> =</div>
-<div class="line"><a id="l00016" name="l00016"></a><span class="lineno">   16</span>    {</div>
-<div class="line"><a id="l00017" name="l00017"></a><span class="lineno">   17</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;Encoder, Encoder&gt;</a>(0),</div>
-<div class="line"><a id="l00018" name="l00018"></a><span class="lineno">   18</span> </div>
-<div class="line"><a id="l00019" name="l00019"></a><span class="lineno">   19</span><span class="preprocessor">#ifdef LOCALENCODER</span></div>
-<div class="line"><a id="l00020" name="l00020"></a><span class="lineno">   20</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;EncoderLocal, Encoder&gt;</a>(2),</div>
-<div class="line"><a id="l00021" name="l00021"></a><span class="lineno">   21</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00022" name="l00022"></a><span class="lineno">   22</span> </div>
-<div class="line"><a id="l00023" name="l00023"></a><span class="lineno">   23</span><span class="preprocessor">#ifdef MTENCODERSPI</span></div>
-<div class="line"><a id="l00024" name="l00024"></a><span class="lineno">   24</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;MtEncoderSPI, Encoder&gt;</a>(4),</div>
-<div class="line"><a id="l00025" name="l00025"></a><span class="lineno">   25</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00026" name="l00026"></a><span class="lineno">   26</span><span class="preprocessor">#ifdef BISSENCODER</span></div>
-<div class="line"><a id="l00027" name="l00027"></a><span class="lineno">   27</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;EncoderBissC, Encoder&gt;</a>(5),</div>
-<div class="line"><a id="l00028" name="l00028"></a><span class="lineno">   28</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span><span class="preprocessor">#ifdef SSIENCODER</span></div>
-<div class="line"><a id="l00030" name="l00030"></a><span class="lineno">   30</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;EncoderSSI, Encoder&gt;</a>(6),</div>
-<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span>};</div>
-<div class="line"><a id="l00033" name="l00033"></a><span class="lineno">   33</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00013" name="l00013"></a><span class="lineno">   13</span><span class="preprocessor">#include &quot;<a class="code" href="_encoder_t_w39_8h.html">EncoderTW39.h</a>&quot;</span></div>
+<div class="line"><a id="l00014" name="l00014"></a><span class="lineno">   14</span><span class="comment">// 0-63 valid ids</span></div>
+<div class="line"><a id="l00015" name="l00015"></a><span class="lineno">   15</span><span class="preprocessor">#ifndef ENCODERSOURCES_DEFAULT_OVERRIDE</span></div>
+<div class="line"><a id="l00016" name="l00016"></a><span class="lineno">   16</span>std::vector&lt;class_entry&lt;Encoder&gt;&gt; <span class="keyword">const</span> <a class="code hl_variable" href="class_encoder.html#af67ff4bb229901b96416060a6d5fcf25">Encoder::all_encoders</a> =</div>
+<div class="line"><a id="l00017" name="l00017"></a><span class="lineno">   17</span>    {</div>
+<div class="line"><a id="l00018" name="l00018"></a><span class="lineno">   18</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;Encoder, Encoder&gt;</a>(0),</div>
+<div class="line"><a id="l00019" name="l00019"></a><span class="lineno">   19</span> </div>
+<div class="line"><a id="l00020" name="l00020"></a><span class="lineno">   20</span><span class="preprocessor">#ifdef LOCALENCODER</span></div>
+<div class="line"><a id="l00021" name="l00021"></a><span class="lineno">   21</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;EncoderLocal, Encoder&gt;</a>(2),</div>
+<div class="line"><a id="l00022" name="l00022"></a><span class="lineno">   22</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00023" name="l00023"></a><span class="lineno">   23</span> </div>
+<div class="line"><a id="l00024" name="l00024"></a><span class="lineno">   24</span><span class="preprocessor">#ifdef MTENCODERSPI</span></div>
+<div class="line"><a id="l00025" name="l00025"></a><span class="lineno">   25</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;MtEncoderSPI, Encoder&gt;</a>(4),</div>
+<div class="line"><a id="l00026" name="l00026"></a><span class="lineno">   26</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00027" name="l00027"></a><span class="lineno">   27</span><span class="preprocessor">#ifdef BISSENCODER</span></div>
+<div class="line"><a id="l00028" name="l00028"></a><span class="lineno">   28</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;EncoderBissC, Encoder&gt;</a>(5),</div>
+<div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00030" name="l00030"></a><span class="lineno">   30</span><span class="preprocessor">#ifdef SSIENCODER</span></div>
+<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;EncoderSSI, Encoder&gt;</a>(6),</div>
+<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00033" name="l00033"></a><span class="lineno">   33</span><span class="preprocessor">#ifdef TW39ENCODER</span></div>
+<div class="line"><a id="l00034" name="l00034"></a><span class="lineno">   34</span>        <a class="code hl_function" href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class&lt;EncoderTW39, Encoder&gt;</a>(7),</div>
+<div class="line"><a id="l00035" name="l00035"></a><span class="lineno">   35</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00036" name="l00036"></a><span class="lineno">   36</span>};</div>
+<div class="line"><a id="l00037" name="l00037"></a><span class="lineno">   37</span><span class="preprocessor">#endif</span></div>
 <div class="ttc" id="a_class_chooser_8h_html_a7f10ddeb0edbb8d09129fa66ee8e9e02"><div class="ttname"><a href="_class_chooser_8h.html#a7f10ddeb0edbb8d09129fa66ee8e9e02">add_class</a></div><div class="ttdeci">constexpr class_entry&lt; B &gt; add_class(std::optional&lt; uint16_t &gt; selectionId=std::nullopt)</div><div class="ttdef"><b>Definition</b> <a href="_class_chooser_8h_source.html#l00044">ClassChooser.h:44</a></div></div>
 <div class="ttc" id="a_encoder_biss_c_8h_html"><div class="ttname"><a href="_encoder_biss_c_8h.html">EncoderBissC.h</a></div></div>
 <div class="ttc" id="a_encoder_local_8h_html"><div class="ttname"><a href="_encoder_local_8h.html">EncoderLocal.h</a></div></div>
 <div class="ttc" id="a_encoder_s_s_i_8h_html"><div class="ttname"><a href="_encoder_s_s_i_8h.html">EncoderSSI.h</a></div></div>
+<div class="ttc" id="a_encoder_t_w39_8h_html"><div class="ttname"><a href="_encoder_t_w39_8h.html">EncoderTW39.h</a></div></div>
 <div class="ttc" id="a_mt_encoder_s_p_i_8h_html"><div class="ttname"><a href="_mt_encoder_s_p_i_8h.html">MtEncoderSPI.h</a></div></div>
-<div class="ttc" id="aclass_encoder_html_af67ff4bb229901b96416060a6d5fcf25"><div class="ttname"><a href="class_encoder.html#af67ff4bb229901b96416060a6d5fcf25">Encoder::all_encoders</a></div><div class="ttdeci">static const std::vector&lt; class_entry&lt; Encoder &gt; &gt; all_encoders</div><div class="ttdef"><b>Definition</b> <a href="_encoder_8h_source.html#l00015">Encoder.h:15</a></div></div>
+<div class="ttc" id="aclass_encoder_html_af67ff4bb229901b96416060a6d5fcf25"><div class="ttname"><a href="class_encoder.html#af67ff4bb229901b96416060a6d5fcf25">Encoder::all_encoders</a></div><div class="ttdeci">static const std::vector&lt; class_entry&lt; Encoder &gt; &gt; all_encoders</div><div class="ttdef"><b>Definition</b> <a href="_encoder_8h_source.html#l00016">Encoder.h:16</a></div></div>
 <div class="ttc" id="aconstants_8h_html"><div class="ttname"><a href="constants_8h.html">constants.h</a></div></div>
 </div><!-- fragment --></div><!-- contents -->
 </div><!-- doc-content -->

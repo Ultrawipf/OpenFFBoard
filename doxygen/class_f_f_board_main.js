@@ -13,6 +13,7 @@ var class_f_f_board_main =
     [ "usbInit", "class_f_f_board_main.html#a919f31e6e99ecef3eb3a1cba6432fa72", null ],
     [ "usbResume", "class_f_f_board_main.html#a5c8c9bf502e526c5212a98608aeed010", null ],
     [ "usbSuspend", "class_f_f_board_main.html#aae6ecdffa3bcb2f3ad9eba415c2f9f2a", null ],
+    [ "canCmdInterface", "class_f_f_board_main.html#add9ab32eecd7f7092707e65db163ac4d", null ],
     [ "cdcbuf", "class_f_f_board_main.html#a1a03f654a3f374922917af6037deee80", null ],
     [ "cdcCmdInterface", "class_f_f_board_main.html#a67ab9cf31b367c0deeaa6712e0560968", null ],
     [ "commandThread", "class_f_f_board_main.html#af2e77ff9f16d5b8284f272162bea65f6", null ],

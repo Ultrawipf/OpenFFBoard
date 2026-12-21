@@ -145,6 +145,8 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:a7f24c664c6b5504bad1ee6f0ff8acd9f" id="r_a7f24c664c6b5504bad1ee6f0ff8acd9f"><td class="memItemLeft" align="right" valign="top">const <a class="el" href="_class_i_ds_8h.html#a79467dc849dd02adbaa4373bbd7aba75">ClassType</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7f24c664c6b5504bad1ee6f0ff8acd9f">getClassType</a> () override</td></tr>
 <tr class="memdesc:a7f24c664c6b5504bad1ee6f0ff8acd9f"><td class="mdescLeft">&#160;</td><td class="mdescRight">returns the used classchooser selection id of this instance  <br /></td></tr>
 <tr class="separator:a7f24c664c6b5504bad1ee6f0ff8acd9f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aca48d0788f302bb1919bff4ef29009de" id="r_aca48d0788f302bb1919bff4ef29009de"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aca48d0788f302bb1919bff4ef29009de">setupDriver</a> ()</td></tr>
+<tr class="separator:aca48d0788f302bb1919bff4ef29009de"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a07baeeb52b30dd507b9ba903d7876835" id="r_a07baeeb52b30dd507b9ba903d7876835"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a07baeeb52b30dd507b9ba903d7876835">turn</a> (int16_t <a class="el" href="_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a62cd275989e78ee56a81f0265a87562e">power</a>)</td></tr>
 <tr class="separator:a07baeeb52b30dd507b9ba903d7876835"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aef624f5da2b1644823052cc80ac218bd" id="r_aef624f5da2b1644823052cc80ac218bd"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aef624f5da2b1644823052cc80ac218bd">stopMotor</a> ()</td></tr>
@@ -153,6 +155,14 @@ Public Member Functions</h2></td></tr>
 <tr class="separator:aa7de17ce2e32f58c9d3ab2d379c636a9"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a8a5e9941dcbbc6161637c03e9154f081" id="r_a8a5e9941dcbbc6161637c03e9154f081"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8a5e9941dcbbc6161637c03e9154f081">emergencyStop</a> (bool reset=false)</td></tr>
 <tr class="separator:a8a5e9941dcbbc6161637c03e9154f081"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:abc05c96f9a641f22bea633cbfb0cc861" id="r_abc05c96f9a641f22bea633cbfb0cc861"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abc05c96f9a641f22bea633cbfb0cc861">setPowerLimit</a> (uint16_t <a class="el" href="_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a62cd275989e78ee56a81f0265a87562e">power</a>)</td></tr>
+<tr class="separator:abc05c96f9a641f22bea633cbfb0cc861"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a96e37dcfe027bc68fb651b21cd10599a" id="r_a96e37dcfe027bc68fb651b21cd10599a"><td class="memItemLeft" align="right" valign="top">virtual bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a96e37dcfe027bc68fb651b21cd10599a">startSlewRateCalibration</a> ()</td></tr>
+<tr class="separator:a96e37dcfe027bc68fb651b21cd10599a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a583e16a92b149110c58b3437f9989b3f" id="r_a583e16a92b149110c58b3437f9989b3f"><td class="memItemLeft" align="right" valign="top">virtual bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a583e16a92b149110c58b3437f9989b3f">isSlewRateCalibrationInProgress</a> ()</td></tr>
+<tr class="separator:a583e16a92b149110c58b3437f9989b3f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:afd48234046e31626b357c9689e2b51b5" id="r_afd48234046e31626b357c9689e2b51b5"><td class="memItemLeft" align="right" valign="top">virtual uint16_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afd48234046e31626b357c9689e2b51b5">getDrvSlewRate</a> ()</td></tr>
+<tr class="separator:afd48234046e31626b357c9689e2b51b5"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a3acb195cff8b383d6d30ce4b97b70b29" id="r_a3acb195cff8b383d6d30ce4b97b70b29"><td class="memItemLeft" align="right" valign="top">virtual bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3acb195cff8b383d6d30ce4b97b70b29">motorReady</a> ()</td></tr>
 <tr class="separator:a3acb195cff8b383d6d30ce4b97b70b29"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:adf44b8e43d09d27344388fc755a7689a" id="r_adf44b8e43d09d27344388fc755a7689a"><td class="memItemLeft" align="right" valign="top">virtual <a class="el" href="class_encoder.html">Encoder</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adf44b8e43d09d27344388fc755a7689a">getEncoder</a> ()</td></tr>
@@ -194,7 +204,7 @@ Additional Inherited Members</h2></td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <div class="textblock">
-<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00018">18</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00020">20</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
 </div><h2 class="groupheader">Constructor &amp; Destructor Documentation</h2>
 <a id="a52801ff0d1d12eb8a74cbf09159a3001" name="a52801ff0d1d12eb8a74cbf09159a3001"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a52801ff0d1d12eb8a74cbf09159a3001">&#9670;&#160;</a></span>MotorDriver()</h2>
@@ -219,7 +229,7 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00020">20</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00022">22</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
 
 </div>
 </div>
@@ -246,7 +256,7 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00021">21</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00023">23</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
 
 </div>
 </div>
@@ -311,7 +321,35 @@ Additional Inherited Members</h2></td></tr>
 
 <p>Reimplemented in <a class="el" href="class_t_m_c4671.html#a1877dc08c022f3da1e7567831eb8a44c">TMC4671</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00025">25</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00027">27</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
+
+</div>
+</div>
+<a id="afd48234046e31626b357c9689e2b51b5" name="afd48234046e31626b357c9689e2b51b5"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#afd48234046e31626b357c9689e2b51b5">&#9670;&#160;</a></span>getDrvSlewRate()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">virtual uint16_t MotorDriver::getDrvSlewRate </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel virtual">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>Get the value of the Slew Rate after a calibration </p><dl class="section return"><dt>Returns</dt><dd></dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00054">54</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
 
 </div>
 </div>
@@ -341,7 +379,7 @@ Additional Inherited Members</h2></td></tr>
 
 <p>Reimplemented in <a class="el" href="class_motor_simplemotion.html#abb26ff2835292a320bc3f3c12ab98aa1">MotorSimplemotion</a>, <a class="el" href="class_o_drive_c_a_n.html#a9e51bae8612eb81442dfbf6c515b9d41">ODriveCAN</a>, <a class="el" href="class_rmd_motor_c_a_n.html#ad919eff934f57a1d0bfe9e266e4930e6">RmdMotorCAN</a>, <a class="el" href="class_t_m_c4671.html#a8ce3a2b5b85e62d2aed7885185e5cdb4">TMC4671</a>, and <a class="el" href="class_vesc_c_a_n.html#ae7cc3a224a39f80a0855ec880a5c0f20">VescCAN</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_motor_driver_8cpp_source.html#l00111">111</a> of file <a class="el" href="_motor_driver_8cpp_source.html">MotorDriver.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8cpp_source.html#l00117">117</a> of file <a class="el" href="_motor_driver_8cpp_source.html">MotorDriver.cpp</a>.</p>
 
 </div>
 </div>
@@ -406,6 +444,34 @@ Additional Inherited Members</h2></td></tr>
 
 </div>
 </div>
+<a id="a583e16a92b149110c58b3437f9989b3f" name="a583e16a92b149110c58b3437f9989b3f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a583e16a92b149110c58b3437f9989b3f">&#9670;&#160;</a></span>isSlewRateCalibrationInProgress()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">virtual bool MotorDriver::isSlewRateCalibrationInProgress </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel virtual">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>Check if calibration is in process </p><dl class="section return"><dt>Returns</dt><dd>the state of calibration process </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00049">49</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
+
+</div>
+</div>
 <a id="a3acb195cff8b383d6d30ce4b97b70b29" name="a3acb195cff8b383d6d30ce4b97b70b29"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a3acb195cff8b383d6d30ce4b97b70b29">&#9670;&#160;</a></span>motorReady()</h2>
 
@@ -461,7 +527,66 @@ Additional Inherited Members</h2></td></tr>
 
 <p>Reimplemented in <a class="el" href="class_t_m_c4671.html#af8d1b0c50c18ad6c5552c5749be9b247">TMC4671</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00041">41</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00064">64</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
+
+</div>
+</div>
+<a id="abc05c96f9a641f22bea633cbfb0cc861" name="abc05c96f9a641f22bea633cbfb0cc861"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abc05c96f9a641f22bea633cbfb0cc861">&#9670;&#160;</a></span>setPowerLimit()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">virtual void MotorDriver::setPowerLimit </td>
+          <td>(</td>
+          <td class="paramtype">uint16_t</td>          <td class="paramname"><span class="paramname"><em>power</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel virtual">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Reimplemented in <a class="el" href="class_t_m_c4671.html#a68cea6c23443bcb44e9e6c6e1f3fd3a5">TMC4671</a>.</p>
+
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00036">36</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
+
+</div>
+</div>
+<a id="aca48d0788f302bb1919bff4ef29009de" name="aca48d0788f302bb1919bff4ef29009de"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aca48d0788f302bb1919bff4ef29009de">&#9670;&#160;</a></span>setupDriver()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void MotorDriver::setupDriver </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel virtual">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>Setup driver when is selected </p>
+
+<p>Reimplemented in <a class="el" href="class_t_m_c4671.html#a51223697e9251a256820083989fd2060">TMC4671</a>.</p>
+
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8cpp_source.html#l00087">87</a> of file <a class="el" href="_motor_driver_8cpp_source.html">MotorDriver.cpp</a>.</p>
 
 </div>
 </div>
@@ -491,7 +616,35 @@ Additional Inherited Members</h2></td></tr>
 
 <p>Reimplemented in <a class="el" href="class_motor_p_w_m.html#a9761b07ef79d66358fc5c539b1ecab28">MotorPWM</a>, <a class="el" href="class_motor_simplemotion.html#a0d109a531bd001e41e73712f34dde2de">MotorSimplemotion</a>, <a class="el" href="class_o_drive_c_a_n.html#aaf7808235b85e4b54c679e4aed7aa663">ODriveCAN</a>, <a class="el" href="class_rmd_motor_c_a_n.html#ac4c7040728570d77c298b692875ff7e8">RmdMotorCAN</a>, <a class="el" href="class_t_m_c4671.html#a1ae9df1a47323d8b2fd5aebc6bc3b2d3">TMC4671</a>, and <a class="el" href="class_vesc_c_a_n.html#ab79098ff9a76ac9c291bb00c0e0905a4">VescCAN</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_motor_driver_8cpp_source.html#l00097">97</a> of file <a class="el" href="_motor_driver_8cpp_source.html">MotorDriver.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8cpp_source.html#l00103">103</a> of file <a class="el" href="_motor_driver_8cpp_source.html">MotorDriver.cpp</a>.</p>
+
+</div>
+</div>
+<a id="a96e37dcfe027bc68fb651b21cd10599a" name="a96e37dcfe027bc68fb651b21cd10599a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a96e37dcfe027bc68fb651b21cd10599a">&#9670;&#160;</a></span>startSlewRateCalibration()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">virtual bool MotorDriver::startSlewRateCalibration </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel virtual">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<p>Slew rate calibration interface (no-op by default) If driver can't calibration the max slew rate will by MAX_SLEW_RATE (65535) </p><dl class="section return"><dt>Returns</dt><dd>false is the driver not implemented this process or true if calibration start </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00044">44</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
 
 </div>
 </div>
@@ -521,7 +674,7 @@ Additional Inherited Members</h2></td></tr>
 
 <p>Reimplemented in <a class="el" href="class_motor_p_w_m.html#aa93dd5c2970589c1270c88a08e3e7c03">MotorPWM</a>, <a class="el" href="class_motor_simplemotion.html#a4e51612f56d608d1773f9ef6895a1a18">MotorSimplemotion</a>, <a class="el" href="class_o_drive_c_a_n.html#a39d21bec378b965b922487799e48c187">ODriveCAN</a>, <a class="el" href="class_rmd_motor_c_a_n.html#a8e62415b16c58b46906259115203e9cf">RmdMotorCAN</a>, <a class="el" href="class_t_m_c4671.html#acdf9e395332356e9659cfe9a6caf1556">TMC4671</a>, and <a class="el" href="class_vesc_c_a_n.html#a475e04c7006019c14d110fb31b8fc384">VescCAN</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_motor_driver_8cpp_source.html#l00103">103</a> of file <a class="el" href="_motor_driver_8cpp_source.html">MotorDriver.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8cpp_source.html#l00109">109</a> of file <a class="el" href="_motor_driver_8cpp_source.html">MotorDriver.cpp</a>.</p>
 
 </div>
 </div>
@@ -551,7 +704,7 @@ Additional Inherited Members</h2></td></tr>
 
 <p>Reimplemented in <a class="el" href="class_motor_p_w_m.html#a770023d0eb433b4833907542a6aa5eb4">MotorPWM</a>, <a class="el" href="class_motor_simplemotion.html#a23d44fd3df66642e50cc24b5be19a784">MotorSimplemotion</a>, <a class="el" href="class_o_drive_c_a_n.html#a81f48f403ce40c9d8fd8271be4e2aa64">ODriveCAN</a>, <a class="el" href="class_rmd_motor_c_a_n.html#aa1320155b58f3784d57bd02bf21f4a9d">RmdMotorCAN</a>, <a class="el" href="class_t_m_c4671.html#ab5cb82263660526740656cf4533cbde2">TMC4671</a>, and <a class="el" href="class_vesc_c_a_n.html#a5a3b2d2306bacbbd186b1b25e8e909ee">VescCAN</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_motor_driver_8cpp_source.html#l00090">90</a> of file <a class="el" href="_motor_driver_8cpp_source.html">MotorDriver.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8cpp_source.html#l00096">96</a> of file <a class="el" href="_motor_driver_8cpp_source.html">MotorDriver.cpp</a>.</p>
 
 </div>
 </div>
@@ -601,7 +754,7 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00046">46</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_motor_driver_8h_source.html#l00069">69</a> of file <a class="el" href="_motor_driver_8h_source.html">MotorDriver.h</a>.</p>
 
 </div>
 </div>

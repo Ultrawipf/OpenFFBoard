@@ -105,20 +105,30 @@ $(function(){initNavTree('structeffect__stat__t.html',''); initResizable(true); 
 </div><!--header-->
 <div class="contents">
 
+<p>Statistics for each effect type.  
+ <a href="#details">More...</a></p>
+
 <p><code>#include &lt;<a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>&gt;</code></p>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
 Public Attributes</h2></td></tr>
 <tr class="memitem:aa0eeb28fd8f16cfcf6c993967e208045" id="r_aa0eeb28fd8f16cfcf6c993967e208045"><td class="memItemLeft" align="right" valign="top">std::array&lt; int16_t, MAX_AXIS &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa0eeb28fd8f16cfcf6c993967e208045">current</a> ={0}</td></tr>
+<tr class="memdesc:aa0eeb28fd8f16cfcf6c993967e208045"><td class="mdescLeft">&#160;</td><td class="mdescRight">Current force value.  <br /></td></tr>
 <tr class="separator:aa0eeb28fd8f16cfcf6c993967e208045"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a58f3ea2e28a6f00e033898bdf1a4d52a" id="r_a58f3ea2e28a6f00e033898bdf1a4d52a"><td class="memItemLeft" align="right" valign="top">std::array&lt; int16_t, MAX_AXIS &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a58f3ea2e28a6f00e033898bdf1a4d52a">max</a> ={0}</td></tr>
+<tr class="memdesc:a58f3ea2e28a6f00e033898bdf1a4d52a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Maximum force value since reset.  <br /></td></tr>
 <tr class="separator:a58f3ea2e28a6f00e033898bdf1a4d52a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a25741f593086aa677efc83ee24f1587f" id="r_a25741f593086aa677efc83ee24f1587f"><td class="memItemLeft" align="right" valign="top">uint16_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a25741f593086aa677efc83ee24f1587f">nb</a> =0</td></tr>
+<tr class="memdesc:a25741f593086aa677efc83ee24f1587f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Number of times this effect has been used.  <br /></td></tr>
 <tr class="separator:a25741f593086aa677efc83ee24f1587f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a338531b1a66511ae3d23c2e38cb6846a" id="r_a338531b1a66511ae3d23c2e38cb6846a"><td class="memItemLeft" align="right" valign="top">uint8_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a338531b1a66511ae3d23c2e38cb6846a">state</a> =0</td></tr>
+<tr class="memdesc:a338531b1a66511ae3d23c2e38cb6846a"><td class="mdescLeft">&#160;</td><td class="mdescRight">State of the effect.  <br /></td></tr>
+<tr class="separator:a338531b1a66511ae3d23c2e38cb6846a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
-<div class="textblock">
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00052">52</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<div class="textblock"><p>Statistics for each effect type. </p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00066">66</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 </div><h2 class="groupheader">Member Data Documentation</h2>
 <a id="aa0eeb28fd8f16cfcf6c993967e208045" name="aa0eeb28fd8f16cfcf6c993967e208045"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aa0eeb28fd8f16cfcf6c993967e208045">&#9670;&#160;</a></span>current</h2>
@@ -132,7 +142,9 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00053">53</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p>Current force value. </p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00067">67</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 
 </div>
 </div>
@@ -148,7 +160,9 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00054">54</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p>Maximum force value since reset. </p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00068">68</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 
 </div>
 </div>
@@ -164,7 +178,27 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00055">55</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p>Number of times this effect has been used. </p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00069">69</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+
+</div>
+</div>
+<a id="a338531b1a66511ae3d23c2e38cb6846a" name="a338531b1a66511ae3d23c2e38cb6846a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a338531b1a66511ae3d23c2e38cb6846a">&#9670;&#160;</a></span>state</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">uint8_t effect_stat_t::state =0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>State of the effect. </p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00070">70</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 
 </div>
 </div>

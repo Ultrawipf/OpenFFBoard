@@ -108,6 +108,9 @@ $(function(){initNavTree('class_hid_f_f_b.html',''); initResizable(true); });
 </div><!--header-->
 <div class="contents">
 
+<p>This class handles the Force Feedback (FFB) HID communication. It inherits from <a class="el" href="class_usb_hid_handler.html">UsbHidHandler</a> to process HID reports and from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a> to control FFB effects. It is responsible for parsing HID FFB reports from the host and managing the lifecycle of FFB effects.  
+ <a href="#details">More...</a></p>
+
 <p><code>#include &lt;<a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>&gt;</code></p>
 <div class="dynheader">
 Inheritance diagram for HidFFB:</div>
@@ -116,35 +119,46 @@ Inheritance diagram for HidFFB:</div>
   <img src="class_hid_f_f_b.png" usemap="#HidFFB_map" alt=""/>
   <map id="HidFFB_map" name="HidFFB_map">
 <area href="class_usb_hid_handler.html" alt="UsbHidHandler" shape="rect" coords="0,0,102,24"/>
-<area href="class_effects_control_itf.html" alt="EffectsControlItf" shape="rect" coords="112,0,214,24"/>
+<area href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a..." alt="EffectsControlItf" shape="rect" coords="112,0,214,24"/>
   </map>
 </div></div>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
 <tr class="memitem:adeb944f1e1050d0c4804fbd2cc472d8a" id="r_adeb944f1e1050d0c4804fbd2cc472d8a"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adeb944f1e1050d0c4804fbd2cc472d8a">HidFFB</a> (std::shared_ptr&lt; <a class="el" href="class_effects_calculator.html">EffectsCalculator</a> &gt; ec, uint8_t <a class="el" href="#aeea1a38399a4d9c1b7255c2c056551c4">axisCount</a>)</td></tr>
+<tr class="memdesc:adeb944f1e1050d0c4804fbd2cc472d8a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Construct a new <a class="el" href="class_hid_f_f_b.html" title="This class handles the Force Feedback (FFB) HID communication. It inherits from UsbHidHandler to proc...">HidFFB</a> object.  <br /></td></tr>
 <tr class="separator:adeb944f1e1050d0c4804fbd2cc472d8a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a9ab46be09f32214f7296e53f7f3ad94a" id="r_a9ab46be09f32214f7296e53f7f3ad94a"><td class="memItemLeft" align="right" valign="top">virtual&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9ab46be09f32214f7296e53f7f3ad94a">~HidFFB</a> ()</td></tr>
 <tr class="separator:a9ab46be09f32214f7296e53f7f3ad94a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad3e02bb8a6b00288cc2be6a6f331b20e" id="r_ad3e02bb8a6b00288cc2be6a6f331b20e"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad3e02bb8a6b00288cc2be6a6f331b20e">hidOut</a> (uint8_t report_id, <a class="el" href="group___class_driver___h_i_d.html#gaeef3673bfd124f9f431f7f6913d78088">hid_report_type_t</a> report_type, const uint8_t *<a class="el" href="midi__device_8h.html#ac8733c58bc671239139641960e2d5dbf">buffer</a>, uint16_t <a class="el" href="midi__device_8h.html#aca9aaceac98612802d20cb6983f7669c">bufsize</a>) override</td></tr>
+<tr class="memdesc:ad3e02bb8a6b00288cc2be6a6f331b20e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles outgoing HID reports from the host (PC -&gt; Device). This is the main entry point for FFB commands.  <br /></td></tr>
 <tr class="separator:ad3e02bb8a6b00288cc2be6a6f331b20e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a28c452d1376b5da7708211745df4c845" id="r_a28c452d1376b5da7708211745df4c845"><td class="memItemLeft" align="right" valign="top">uint16_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a28c452d1376b5da7708211745df4c845">hidGet</a> (uint8_t report_id, <a class="el" href="group___class_driver___h_i_d.html#gaeef3673bfd124f9f431f7f6913d78088">hid_report_type_t</a> report_type, uint8_t *<a class="el" href="midi__device_8h.html#ac8733c58bc671239139641960e2d5dbf">buffer</a>, uint16_t reqlen) override</td></tr>
+<tr class="memdesc:a28c452d1376b5da7708211745df4c845"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles incoming HID GET_FEATURE requests from the host (Device -&gt; PC). Used for status reports like block load and PID pool.  <br /></td></tr>
 <tr class="separator:a28c452d1376b5da7708211745df4c845"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:abde71d53de6ebc0c407298f14a9ea0ed" id="r_abde71d53de6ebc0c407298f14a9ea0ed"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abde71d53de6ebc0c407298f14a9ea0ed">getFfbActive</a> ()</td></tr>
-<tr class="separator:abde71d53de6ebc0c407298f14a9ea0ed"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:acdc70e61e2993741d83f04850eba9a86" id="r_acdc70e61e2993741d83f04850eba9a86"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acdc70e61e2993741d83f04850eba9a86">reset_ffb</a> ()</td></tr>
-<tr class="separator:acdc70e61e2993741d83f04850eba9a86"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a208283b8a09e8cb67461f47c491b8ad5" id="r_a208283b8a09e8cb67461f47c491b8ad5"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a208283b8a09e8cb67461f47c491b8ad5">start_FFB</a> ()</td></tr>
-<tr class="separator:a208283b8a09e8cb67461f47c491b8ad5"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ae9eac7111c117c02442c8381e908d57d" id="r_ae9eac7111c117c02442c8381e908d57d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae9eac7111c117c02442c8381e908d57d">stop_FFB</a> ()</td></tr>
-<tr class="separator:ae9eac7111c117c02442c8381e908d57d"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a179ecbead500f0c0a11f8eaf07361147" id="r_a179ecbead500f0c0a11f8eaf07361147"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a179ecbead500f0c0a11f8eaf07361147">set_FFB</a> (bool <a class="el" href="_o_drive_c_a_n_8h.html#a539f13973573e98e043ff32d1b899068a9ed39e2ea931586b6a985a6942ef573e">state</a>)</td></tr>
-<tr class="separator:a179ecbead500f0c0a11f8eaf07361147"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a7cb4b9e7837698e13c25c8271f0c3362" id="r_a7cb4b9e7837698e13c25c8271f0c3362"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7cb4b9e7837698e13c25c8271f0c3362">set_gain</a> (uint8_t gain)</td></tr>
-<tr class="separator:a7cb4b9e7837698e13c25c8271f0c3362"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a5d568395cea76191779d1a7c03ce2b5c" id="r_a5d568395cea76191779d1a7c03ce2b5c"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5d568395cea76191779d1a7c03ce2b5c">getFfbActive</a> () override</td></tr>
+<tr class="memdesc:a5d568395cea76191779d1a7c03ce2b5c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks if the FFB is active.  <br /></td></tr>
+<tr class="separator:a5d568395cea76191779d1a7c03ce2b5c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a5556b288ea2a55733dfc57de5d88198d" id="r_a5556b288ea2a55733dfc57de5d88198d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5556b288ea2a55733dfc57de5d88198d">reset_ffb</a> () override</td></tr>
+<tr class="memdesc:a5556b288ea2a55733dfc57de5d88198d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Resets all FFB effects. @override from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a>.  <br /></td></tr>
+<tr class="separator:a5556b288ea2a55733dfc57de5d88198d"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a22c9cb2e90c778a2182e9a502e156919" id="r_a22c9cb2e90c778a2182e9a502e156919"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a22c9cb2e90c778a2182e9a502e156919">start_FFB</a> () override</td></tr>
+<tr class="memdesc:a22c9cb2e90c778a2182e9a502e156919"><td class="mdescLeft">&#160;</td><td class="mdescRight">Starts the FFB. @override from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a>.  <br /></td></tr>
+<tr class="separator:a22c9cb2e90c778a2182e9a502e156919"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a05a4c36ecae69fb2ca171482efcaa7c4" id="r_a05a4c36ecae69fb2ca171482efcaa7c4"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a05a4c36ecae69fb2ca171482efcaa7c4">stop_FFB</a> () override</td></tr>
+<tr class="memdesc:a05a4c36ecae69fb2ca171482efcaa7c4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Stops the FFB. @override from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a>.  <br /></td></tr>
+<tr class="separator:a05a4c36ecae69fb2ca171482efcaa7c4"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a64b9bc9bf2f5862bc31f62ac061979f5" id="r_a64b9bc9bf2f5862bc31f62ac061979f5"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a64b9bc9bf2f5862bc31f62ac061979f5">set_FFB</a> (bool <a class="el" href="_o_drive_c_a_n_8h.html#a539f13973573e98e043ff32d1b899068a9ed39e2ea931586b6a985a6942ef573e">state</a>) override</td></tr>
+<tr class="memdesc:a64b9bc9bf2f5862bc31f62ac061979f5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets the FFB state (active/inactive).  <br /></td></tr>
+<tr class="separator:a64b9bc9bf2f5862bc31f62ac061979f5"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:af3544c08c02c7513b024ecfb2c706328" id="r_af3544c08c02c7513b024ecfb2c706328"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af3544c08c02c7513b024ecfb2c706328">set_gain</a> (uint8_t gain) override</td></tr>
+<tr class="memdesc:af3544c08c02c7513b024ecfb2c706328"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets the global gain for all FFB effects.  <br /></td></tr>
+<tr class="separator:af3544c08c02c7513b024ecfb2c706328"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a80005ad90153d3f6614084c22d286c2f" id="r_a80005ad90153d3f6614084c22d286c2f"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a80005ad90153d3f6614084c22d286c2f">sendStatusReport</a> (uint8_t effect)</td></tr>
+<tr class="memdesc:a80005ad90153d3f6614084c22d286c2f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sends a status report for a specific effect to the host.  <br /></td></tr>
 <tr class="separator:a80005ad90153d3f6614084c22d286c2f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a4046770f7257df9086d7341875f640d8" id="r_a4046770f7257df9086d7341875f640d8"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4046770f7257df9086d7341875f640d8">setDirectionEnableMask</a> (uint8_t mask)</td></tr>
+<tr class="memdesc:a4046770f7257df9086d7341875f640d8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets the direction enable mask for the axes. This mask determines how direction parameters in HID reports are interpreted.  <br /></td></tr>
 <tr class="separator:a4046770f7257df9086d7341875f640d8"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a34a41c9029c36cf7f7cf035257712c69" id="r_a34a41c9029c36cf7f7cf035257712c69"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a34a41c9029c36cf7f7cf035257712c69">updateSamplerate</a> (float newSamplerate)</td></tr>
 <tr class="separator:a34a41c9029c36cf7f7cf035257712c69"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -159,17 +173,22 @@ Public Member Functions</h2></td></tr>
 <tr class="separator:a98a6aa1448d4afd80722650bec85bde8 inherit pub_methods_class_usb_hid_handler"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="inherit_header pub_methods_class_effects_control_itf"><td colspan="2" onclick="javascript:dynsection.toggleInherit('pub_methods_class_effects_control_itf')"><img src="closed.png" alt="-"/>&#160;Public Member Functions inherited from <a class="el" href="class_effects_control_itf.html">EffectsControlItf</a></td></tr>
 <tr class="memitem:a02bd93bcb6d6e4b7c56d14e00468610f inherit pub_methods_class_effects_control_itf" id="r_a02bd93bcb6d6e4b7c56d14e00468610f"><td class="memItemLeft" align="right" valign="top">virtual uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="class_effects_control_itf.html#a02bd93bcb6d6e4b7c56d14e00468610f">getConstantForceRate</a> ()</td></tr>
+<tr class="memdesc:a02bd93bcb6d6e4b7c56d14e00468610f inherit pub_methods_class_effects_control_itf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an estimate of the constant force effect update rate in Hz.  <br /></td></tr>
 <tr class="separator:a02bd93bcb6d6e4b7c56d14e00468610f inherit pub_methods_class_effects_control_itf"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a756f884dd0667f5239def43b3ce5c46d inherit pub_methods_class_effects_control_itf" id="r_a756f884dd0667f5239def43b3ce5c46d"><td class="memItemLeft" align="right" valign="top">virtual uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="class_effects_control_itf.html#a756f884dd0667f5239def43b3ce5c46d">getRate</a> ()</td></tr>
+<tr class="memdesc:a756f884dd0667f5239def43b3ce5c46d inherit pub_methods_class_effects_control_itf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an estimate of the overall effect update speed in Hz.  <br /></td></tr>
 <tr class="separator:a756f884dd0667f5239def43b3ce5c46d inherit pub_methods_class_effects_control_itf"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a2133cb5cabe34ccafd60d49ede3a2f1f inherit pub_methods_class_effects_control_itf" id="r_a2133cb5cabe34ccafd60d49ede3a2f1f"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="class_effects_control_itf.html#a2133cb5cabe34ccafd60d49ede3a2f1f">cfUpdateEvent</a> ()</td></tr>
+<tr class="memdesc:a2133cb5cabe34ccafd60d49ede3a2f1f inherit pub_methods_class_effects_control_itf"><td class="mdescLeft">&#160;</td><td class="mdescRight">To be called when a constant force update event occurs. Used for rate calculation.  <br /></td></tr>
 <tr class="separator:a2133cb5cabe34ccafd60d49ede3a2f1f inherit pub_methods_class_effects_control_itf"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a05c4af3e6b912bf5b08f3fec832de96e inherit pub_methods_class_effects_control_itf" id="r_a05c4af3e6b912bf5b08f3fec832de96e"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="class_effects_control_itf.html#a05c4af3e6b912bf5b08f3fec832de96e">fxUpdateEvent</a> ()</td></tr>
+<tr class="memdesc:a05c4af3e6b912bf5b08f3fec832de96e inherit pub_methods_class_effects_control_itf"><td class="mdescLeft">&#160;</td><td class="mdescRight">To be called when any FFB update event occurs. Used for rate calculation.  <br /></td></tr>
 <tr class="separator:a05c4af3e6b912bf5b08f3fec832de96e inherit pub_methods_class_effects_control_itf"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
 <tr class="memitem:ac56b07513a5d6ab1f81bbf14bec20111" id="r_ac56b07513a5d6ab1f81bbf14bec20111"><td class="memItemLeft" align="right" valign="top">static bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac56b07513a5d6ab1f81bbf14bec20111">HID_SendReport</a> (uint8_t *report, uint16_t len)</td></tr>
+<tr class="memdesc:ac56b07513a5d6ab1f81bbf14bec20111"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sends a HID report to the host.  <br /></td></tr>
 <tr class="separator:ac56b07513a5d6ab1f81bbf14bec20111"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="inherit_header pub_static_methods_class_usb_hid_handler"><td colspan="2" onclick="javascript:dynsection.toggleInherit('pub_static_methods_class_usb_hid_handler')"><img src="closed.png" alt="-"/>&#160;Static Public Member Functions inherited from <a class="el" href="class_usb_hid_handler.html">UsbHidHandler</a></td></tr>
 <tr class="memitem:a16f8b48a5d16c4089bdc2ce725549fd8 inherit pub_static_methods_class_usb_hid_handler" id="r_a16f8b48a5d16c4089bdc2ce725549fd8"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="class_usb_hid_handler.html#a16f8b48a5d16c4089bdc2ce725549fd8">setHidDesc</a> (const uint8_t *<a class="el" href="dcd__pio__usb_8c.html#a20177559c29bb329ed93cc5aa719176c">desc</a>)</td></tr>
@@ -180,47 +199,61 @@ Static Public Member Functions</h2></td></tr>
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pri-methods" name="pri-methods"></a>
 Private Member Functions</h2></td></tr>
 <tr class="memitem:ac78312c5d6c85ee23fca0c8bf5e2feb3" id="r_ac78312c5d6c85ee23fca0c8bf5e2feb3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac78312c5d6c85ee23fca0c8bf5e2feb3">new_effect</a> (FFB_CreateNewEffect_Feature_Data_t *effect)</td></tr>
+<tr class="memdesc:ac78312c5d6c85ee23fca0c8bf5e2feb3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles the "Create New Effect" HID report. Allocates a new effect.  <br /></td></tr>
 <tr class="separator:ac78312c5d6c85ee23fca0c8bf5e2feb3"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5c07dc9aa10722a984264c2845710f18" id="r_a5c07dc9aa10722a984264c2845710f18"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5c07dc9aa10722a984264c2845710f18">free_effect</a> (uint16_t <a class="el" href="_command_handler_8h.html#a13a18e5b49561a2f007205dc0afeea14ab80bb7740288fda1f201890375a60c8f">id</a>)</td></tr>
+<tr class="memdesc:a5c07dc9aa10722a984264c2845710f18"><td class="mdescLeft">&#160;</td><td class="mdescRight">Frees an effect slot. This is called when a HID_ID_BLKFRREP is received.  <br /></td></tr>
 <tr class="separator:a5c07dc9aa10722a984264c2845710f18"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:abe8f91666068e5bb1adbbca83483734a" id="r_abe8f91666068e5bb1adbbca83483734a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abe8f91666068e5bb1adbbca83483734a">ffb_control</a> (uint8_t cmd)</td></tr>
+<tr class="memdesc:abe8f91666068e5bb1adbbca83483734a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles FFB control commands (Enable, Disable, Stop, Reset, etc.).  <br /></td></tr>
 <tr class="separator:abe8f91666068e5bb1adbbca83483734a"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aed16b7975e037d6a4728c51fc260378b" id="r_aed16b7975e037d6a4728c51fc260378b"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aed16b7975e037d6a4728c51fc260378b">set_effect</a> (FFB_SetEffect_t *effect)</td></tr>
+<tr class="memdesc:aed16b7975e037d6a4728c51fc260378b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles the "Set Effect" HID report. Configures a previously created effect.  <br /></td></tr>
 <tr class="separator:aed16b7975e037d6a4728c51fc260378b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa39810e30fa6f7f25a283369564d2a4d" id="r_aa39810e30fa6f7f25a283369564d2a4d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa39810e30fa6f7f25a283369564d2a4d">set_condition</a> (FFB_SetCondition_Data_t *cond)</td></tr>
+<tr class="memdesc:aa39810e30fa6f7f25a283369564d2a4d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles the "Set Condition" HID report (Spring, Damper, Friction, Inertia).  <br /></td></tr>
 <tr class="separator:aa39810e30fa6f7f25a283369564d2a4d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab0a508be0a7e923e60973987c84cdbe7" id="r_ab0a508be0a7e923e60973987c84cdbe7"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab0a508be0a7e923e60973987c84cdbe7">set_envelope</a> (FFB_SetEnvelope_Data_t *report)</td></tr>
+<tr class="memdesc:ab0a508be0a7e923e60973987c84cdbe7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles the "Set Envelope" HID report.  <br /></td></tr>
 <tr class="separator:ab0a508be0a7e923e60973987c84cdbe7"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ae1bbb5cb4b5add2851ff1bfb988e9757" id="r_ae1bbb5cb4b5add2851ff1bfb988e9757"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae1bbb5cb4b5add2851ff1bfb988e9757">set_ramp</a> (FFB_SetRamp_Data_t *report)</td></tr>
+<tr class="memdesc:ae1bbb5cb4b5add2851ff1bfb988e9757"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles the "Set Ramp" HID report.  <br /></td></tr>
 <tr class="separator:ae1bbb5cb4b5add2851ff1bfb988e9757"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a1cd78a5965574418580446e3e00df6aa" id="r_a1cd78a5965574418580446e3e00df6aa"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1cd78a5965574418580446e3e00df6aa">set_constant_effect</a> (FFB_SetConstantForce_Data_t *effect)</td></tr>
+<tr class="memdesc:a1cd78a5965574418580446e3e00df6aa"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles the "Set Constant Force" HID report.  <br /></td></tr>
 <tr class="separator:a1cd78a5965574418580446e3e00df6aa"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:afa8dca8dfcb2f32f20e59cf2840c0817" id="r_afa8dca8dfcb2f32f20e59cf2840c0817"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afa8dca8dfcb2f32f20e59cf2840c0817">set_periodic</a> (FFB_SetPeriodic_Data_t *report)</td></tr>
+<tr class="memdesc:afa8dca8dfcb2f32f20e59cf2840c0817"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles the "Set Periodic" HID report (Sine, Square, etc.).  <br /></td></tr>
 <tr class="separator:afa8dca8dfcb2f32f20e59cf2840c0817"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0f4de70426ae95aabfaaa969aeee4ff1" id="r_a0f4de70426ae95aabfaaa969aeee4ff1"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0f4de70426ae95aabfaaa969aeee4ff1">set_effect_operation</a> (FFB_EffOp_Data_t *report)</td></tr>
+<tr class="memdesc:a0f4de70426ae95aabfaaa969aeee4ff1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handles the "Effect Operation" HID report (Start, Stop, Start Solo).  <br /></td></tr>
 <tr class="separator:a0f4de70426ae95aabfaaa969aeee4ff1"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:af03aa6e7b6677f125fb1969b67b67e7d" id="r_af03aa6e7b6677f125fb1969b67b67e7d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af03aa6e7b6677f125fb1969b67b67e7d">set_filters</a> (<a class="el" href="struct_f_f_b___effect.html">FFB_Effect</a> *effect)</td></tr>
-<tr class="separator:af03aa6e7b6677f125fb1969b67b67e7d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pri-attribs" name="pri-attribs"></a>
 Private Attributes</h2></td></tr>
 <tr class="memitem:a5f612d32811c132dff06800e9cb9da25" id="r_a5f612d32811c132dff06800e9cb9da25"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; <a class="el" href="class_effects_calculator.html">EffectsCalculator</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5f612d32811c132dff06800e9cb9da25">effects_calc</a></td></tr>
+<tr class="memdesc:a5f612d32811c132dff06800e9cb9da25"><td class="mdescLeft">&#160;</td><td class="mdescRight">A shared pointer to the <a class="el" href="class_effects_calculator.html" title="This class is responsible for calculating the forces of all active FFB effects. It runs in its own th...">EffectsCalculator</a> instance.  <br /></td></tr>
 <tr class="separator:a5f612d32811c132dff06800e9cb9da25"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a0c4ba47fb34b524816d94c70ee276628" id="r_a0c4ba47fb34b524816d94c70ee276628"><td class="memItemLeft" align="right" valign="top">std::array&lt; <a class="el" href="struct_f_f_b___effect.html">FFB_Effect</a>, <a class="el" href="class_effects_calculator.html#ac83b35e4836fa729a6014237e4954453">EffectsCalculator::max_effects</a> &gt; &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0c4ba47fb34b524816d94c70ee276628">effects</a></td></tr>
-<tr class="separator:a0c4ba47fb34b524816d94c70ee276628"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a7c6d421d8642381070260d8e8a03320d" id="r_a7c6d421d8642381070260d8e8a03320d"><td class="memItemLeft" align="right" valign="top">uint8_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7c6d421d8642381070260d8e8a03320d">directionEnableMask</a></td></tr>
+<tr class="memdesc:a7c6d421d8642381070260d8e8a03320d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Mask to enable/disable directions for axes. Adjusted based on axis count.  <br /></td></tr>
 <tr class="separator:a7c6d421d8642381070260d8e8a03320d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5a3bb8b83418f11e6ca5f4ad3a20c960" id="r_a5a3bb8b83418f11e6ca5f4ad3a20c960"><td class="memItemLeft" align="right" valign="top">uint16_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5a3bb8b83418f11e6ca5f4ad3a20c960">used_effects</a> = 0</td></tr>
+<tr class="memdesc:a5a3bb8b83418f11e6ca5f4ad3a20c960"><td class="mdescLeft">&#160;</td><td class="mdescRight">The number of currently active effects.  <br /></td></tr>
 <tr class="separator:a5a3bb8b83418f11e6ca5f4ad3a20c960"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad1e907722aeafb6214d8c4911dee749e" id="r_ad1e907722aeafb6214d8c4911dee749e"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad1e907722aeafb6214d8c4911dee749e">ffb_active</a> = false</td></tr>
+<tr class="memdesc:ad1e907722aeafb6214d8c4911dee749e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Flag indicating if FFB is globally active.  <br /></td></tr>
 <tr class="separator:ad1e907722aeafb6214d8c4911dee749e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a39c09c6462c03d8e2665ffd3c7345acd" id="r_a39c09c6462c03d8e2665ffd3c7345acd"><td class="memItemLeft" align="right" valign="top">FFB_BlockLoad_Feature_Data_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a39c09c6462c03d8e2665ffd3c7345acd">blockLoad_report</a></td></tr>
+<tr class="memdesc:a39c09c6462c03d8e2665ffd3c7345acd"><td class="mdescLeft">&#160;</td><td class="mdescRight">HID report structure for block load status.  <br /></td></tr>
 <tr class="separator:a39c09c6462c03d8e2665ffd3c7345acd"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aaed04bafc326612fa3fb1a0805d3f7fb" id="r_aaed04bafc326612fa3fb1a0805d3f7fb"><td class="memItemLeft" align="right" valign="top">FFB_PIDPool_Feature_Data_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aaed04bafc326612fa3fb1a0805d3f7fb">pool_report</a></td></tr>
+<tr class="memdesc:aaed04bafc326612fa3fb1a0805d3f7fb"><td class="mdescLeft">&#160;</td><td class="mdescRight">HID report structure for PID pool status.  <br /></td></tr>
 <tr class="separator:aaed04bafc326612fa3fb1a0805d3f7fb"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0d873cbb7019197c2fb42054a79dda33" id="r_a0d873cbb7019197c2fb42054a79dda33"><td class="memItemLeft" align="right" valign="top">reportFFB_status_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0d873cbb7019197c2fb42054a79dda33">reportFFBStatus</a></td></tr>
+<tr class="memdesc:a0d873cbb7019197c2fb42054a79dda33"><td class="mdescLeft">&#160;</td><td class="mdescRight">HID report structure for general FFB status.  <br /></td></tr>
 <tr class="separator:a0d873cbb7019197c2fb42054a79dda33"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aeea1a38399a4d9c1b7255c2c056551c4" id="r_aeea1a38399a4d9c1b7255c2c056551c4"><td class="memItemLeft" align="right" valign="top">uint8_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aeea1a38399a4d9c1b7255c2c056551c4">axisCount</a></td></tr>
+<tr class="memdesc:aeea1a38399a4d9c1b7255c2c056551c4"><td class="mdescLeft">&#160;</td><td class="mdescRight">The number of axes supported by this FFB instance.  <br /></td></tr>
 <tr class="separator:aeea1a38399a4d9c1b7255c2c056551c4"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="inherited" name="inherited"></a>
@@ -232,8 +265,9 @@ Additional Inherited Members</h2></td></tr>
 <tr class="separator:abdde7385ad6bf0a906dbeeba9d4b3ba9 inherit pub_static_attribs_class_usb_hid_handler"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
-<div class="textblock">
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00023">23</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
+<div class="textblock"><p>This class handles the Force Feedback (FFB) HID communication. It inherits from <a class="el" href="class_usb_hid_handler.html">UsbHidHandler</a> to process HID reports and from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a> to control FFB effects. It is responsible for parsing HID FFB reports from the host and managing the lifecycle of FFB effects. </p>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00028">28</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
 </div><h2 class="groupheader">Constructor &amp; Destructor Documentation</h2>
 <a id="adeb944f1e1050d0c4804fbd2cc472d8a" name="adeb944f1e1050d0c4804fbd2cc472d8a"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#adeb944f1e1050d0c4804fbd2cc472d8a">&#9670;&#160;</a></span>HidFFB()</h2>
@@ -254,7 +288,16 @@ Additional Inherited Members</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00015">15</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p>Construct a new <a class="el" href="class_hid_f_f_b.html" title="This class handles the Force Feedback (FFB) HID communication. It inherits from UsbHidHandler to proc...">HidFFB</a> object. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">ec</td><td>A shared pointer to the <a class="el" href="class_effects_calculator.html" title="This class is responsible for calculating the forces of all active FFB effects. It runs in its own th...">EffectsCalculator</a> instance. </td></tr>
+    <tr><td class="paramname">axisCount</td><td>The number of axes to be controlled. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00027">27</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -281,7 +324,7 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00031">31</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00043">43</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -309,7 +352,15 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00209">209</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p>Handles FFB control commands (Enable, Disable, Stop, Reset, etc.). </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">cmd</td><td>The control command byte. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00218">218</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -336,10 +387,18 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
+<p>Frees an effect slot. This is called when a HID_ID_BLKFRREP is received. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">id</td><td>The block index of the effect to free. </td></tr>
+  </table>
+  </dd>
+</dl>
+
 </div>
 </div>
-<a id="abde71d53de6ebc0c407298f14a9ea0ed" name="abde71d53de6ebc0c407298f14a9ea0ed"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#abde71d53de6ebc0c407298f14a9ea0ed">&#9670;&#160;</a></span>getFfbActive()</h2>
+<a id="a5d568395cea76191779d1a7c03ce2b5c" name="a5d568395cea76191779d1a7c03ce2b5c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5d568395cea76191779d1a7c03ce2b5c">&#9670;&#160;</a></span>getFfbActive()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -356,14 +415,17 @@ Additional Inherited Members</h2></td></tr>
       </table>
   </td>
   <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel virtual">virtual</span></span>  </td>
+<span class="mlabels"><span class="mlabel override">override</span><span class="mlabel virtual">virtual</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">
 
+<p>Checks if the FFB is active. </p>
+<dl class="section return"><dt>Returns</dt><dd>true if FFB is active, false otherwise. @override from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a> </dd></dl>
+
 <p>Implements <a class="el" href="class_effects_control_itf.html#a7b0129cf7b9a3d07529e5b293fb5193d">EffectsControlItf</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00047">47</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00059">59</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -394,7 +456,17 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00051">51</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p>Sends a HID report to the host. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">report</td><td>A pointer to the report data. </td></tr>
+    <tr><td class="paramname">len</td><td>The length of the report data. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>true if the report was sent successfully, false otherwise. </dd></dl>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00063">63</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -434,12 +506,24 @@ Additional Inherited Members</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+<p>Handles incoming HID GET_FEATURE requests from the host (Device -&gt; PC). Used for status reports like block load and PID pool. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">report_id</td><td>The report ID. </td></tr>
+    <tr><td class="paramname">report_type</td><td>The type of the report. </td></tr>
+    <tr><td class="paramname">buffer</td><td>A pointer to the buffer where the report data should be stored. </td></tr>
+    <tr><td class="paramname">reqlen</td><td>The requested length of the report. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>The actual length of the report. @override from <a class="el" href="class_usb_hid_handler.html">UsbHidHandler</a></dd></dl>
 <p>Called on HID feature GET events Any reply is assigned to the return buffer</p>
 <p>Handles block load reports and pool status which are requested after a new effect has been created </p>
 
 <p>Reimplemented from <a class="el" href="class_usb_hid_handler.html#a05a390b45bacd9fb9a3882a44c3d7005">UsbHidHandler</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00155">155</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00167">167</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -479,11 +563,22 @@ Additional Inherited Members</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+<p>Handles outgoing HID reports from the host (PC -&gt; Device). This is the main entry point for FFB commands. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">report_id</td><td>The report ID. </td></tr>
+    <tr><td class="paramname">report_type</td><td>The type of the report. </td></tr>
+    <tr><td class="paramname">buffer</td><td>A pointer to the report data. </td></tr>
+    <tr><td class="paramname">bufsize</td><td>The size of the report data. @override from <a class="el" href="class_usb_hid_handler.html">UsbHidHandler</a></td></tr>
+  </table>
+  </dd>
+</dl>
 <p>Called when HID OUT data is received via USB </p>
 
 <p>Reimplemented from <a class="el" href="class_usb_hid_handler.html#a981a9cf241853cdb3529cacc9bb724ee">UsbHidHandler</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00080">80</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00092">92</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -510,12 +605,20 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00244">244</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p>Handles the "Create New Effect" HID report. Allocates a new effect. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">effect</td><td>Pointer to the HID report data. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00251">251</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
-<a id="acdc70e61e2993741d83f04850eba9a86" name="acdc70e61e2993741d83f04850eba9a86"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#acdc70e61e2993741d83f04850eba9a86">&#9670;&#160;</a></span>reset_ffb()</h2>
+<a id="a5556b288ea2a55733dfc57de5d88198d" name="a5556b288ea2a55733dfc57de5d88198d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5556b288ea2a55733dfc57de5d88198d">&#9670;&#160;</a></span>reset_ffb()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -532,14 +635,16 @@ Additional Inherited Members</h2></td></tr>
       </table>
   </td>
   <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel virtual">virtual</span></span>  </td>
+<span class="mlabels"><span class="mlabel override">override</span><span class="mlabel virtual">virtual</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">
 
+<p>Resets all FFB effects. @override from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a>. </p>
+
 <p>Implements <a class="el" href="class_effects_control_itf.html#a5735ace08ee14ce52a266237ee374f25">EffectsControlItf</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00463">463</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00427">427</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -557,9 +662,17 @@ Additional Inherited Members</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
+
+<p>Sends a status report for a specific effect to the host. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">effect</td><td>The ID of the effect.</td></tr>
+  </table>
+  </dd>
+</dl>
 <p>Sends a status report for a specific effect </p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00059">59</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00071">71</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -585,10 +698,18 @@ Additional Inherited Members</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
-<p>If the number of Condition report blocks is equal to the number of axes for the effect, then the first report block applies to the first axis, the second applies to the second axis, and so on. For example, a two-axis spring condition with CP Offset set to zero in both Condition report blocks would have the same effect as the joystick self-centering spring. When a condition is defined for each axis in this way, the effect must not be rotated.</p>
-<p>If there is a single Condition report block for an effect with more than one axis, then the direction along which the parameters of the Condition report block are in effect is determined by the direction parameters passed in the Direction field of the Effect report block. For example, a friction condition rotated 45 degrees (in polar coordinates) would resist joystick motion in the northeast-southwest direction but would have no effect on joystick motion in the northwest-southeast direction. </p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00354">354</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p>Handles the "Set Condition" HID report (Spring, Damper, Friction, Inertia). </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">cond</td><td>Pointer to the HID report data.</td></tr>
+  </table>
+  </dd>
+</dl>
+<p>If the number of Condition report blocks is equal to the number of axes for the effect, then the first report block applies to the first axis, the second applies to the second axis, and so on. For example, a two-axis spring condition with CP Offset set to zero in both Condition report blocks would have the same effect as the joystick self-centering spring. When a condition is defined for each axis in this way, the effect must not be rotated.</p>
+<p>If there is a single Condition report block for an effect with more than one axis, then the direction along which the parameters of the Condition report block are in effect is determined by the direction parameters passed in the Direction field of the <a class="el" href="class_effect.html">Effect</a> report block. For example, a friction condition rotated 45 degrees (in polar coordinates) would resist joystick motion in the northeast-southwest direction but would have no effect on joystick motion in the northwest-southeast direction. </p>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00362">362</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -615,7 +736,15 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00231">231</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p>Handles the "Set Constant Force" HID report. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">effect</td><td>Pointer to the HID report data. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00240">240</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -641,9 +770,17 @@ Additional Inherited Members</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+<p>Handles the "Set Effect" HID report. Configures a previously created effect. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">effect</td><td>Pointer to the HID report data.</td></tr>
+  </table>
+  </dd>
+</dl>
 <p>Sets up an effect If the direction enable bit is set then only 1 condition block is used </p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00281">281</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00293">293</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -670,7 +807,15 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00387">387</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p>Handles the "Effect Operation" HID report (Start, Stop, Start Solo). </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">report</td><td>Pointer to the HID report data. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00373">373</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -697,12 +842,20 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00426">426</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p>Handles the "Set Envelope" HID report. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">report</td><td>Pointer to the HID report data. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00402">402</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
-<a id="a179ecbead500f0c0a11f8eaf07361147" name="a179ecbead500f0c0a11f8eaf07361147"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a179ecbead500f0c0a11f8eaf07361147">&#9670;&#160;</a></span>set_FFB()</h2>
+<a id="a64b9bc9bf2f5862bc31f62ac061979f5" name="a64b9bc9bf2f5862bc31f62ac061979f5"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a64b9bc9bf2f5862bc31f62ac061979f5">&#9670;&#160;</a></span>set_FFB()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -719,46 +872,27 @@ Additional Inherited Members</h2></td></tr>
       </table>
   </td>
   <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel virtual">virtual</span></span>  </td>
+<span class="mlabels"><span class="mlabel override">override</span><span class="mlabel virtual">virtual</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">
+
+<p>Sets the FFB state (active/inactive). </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">state</td><td>The new state of the FFB. @override from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a> </td></tr>
+  </table>
+  </dd>
+</dl>
 
 <p>Implements <a class="el" href="class_effects_control_itf.html#a2923c462731a3837401aab98ee948fa6">EffectsControlItf</a>.</p>
-
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00192">192</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
-
-</div>
-</div>
-<a id="af03aa6e7b6677f125fb1969b67b67e7d" name="af03aa6e7b6677f125fb1969b67b67e7d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#af03aa6e7b6677f125fb1969b67b67e7d">&#9670;&#160;</a></span>set_filters()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void HidFFB::set_filters </td>
-          <td>(</td>
-          <td class="paramtype"><a class="el" href="struct_f_f_b___effect.html">FFB_Effect</a> *</td>          <td class="paramname"><span class="paramname"><em>effect</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel private">private</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
 
 <p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00204">204</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
-<a id="a7cb4b9e7837698e13c25c8271f0c3362" name="a7cb4b9e7837698e13c25c8271f0c3362"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a7cb4b9e7837698e13c25c8271f0c3362">&#9670;&#160;</a></span>set_gain()</h2>
+<a id="af3544c08c02c7513b024ecfb2c706328" name="af3544c08c02c7513b024ecfb2c706328"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af3544c08c02c7513b024ecfb2c706328">&#9670;&#160;</a></span>set_gain()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -775,14 +909,22 @@ Additional Inherited Members</h2></td></tr>
       </table>
   </td>
   <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel virtual">virtual</span></span>  </td>
+<span class="mlabels"><span class="mlabel override">override</span><span class="mlabel virtual">virtual</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">
 
+<p>Sets the global gain for all FFB effects. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">gain</td><td>The new gain value (0-255). @override from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a> </td></tr>
+  </table>
+  </dd>
+</dl>
+
 <p>Implements <a class="el" href="class_effects_control_itf.html#a876f74209e2819cab9781c2a1c4f125f">EffectsControlItf</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00199">199</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00211">211</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -809,7 +951,15 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00449">449</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p>Handles the "Set Periodic" HID report (Sine, Square, etc.). </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">report</td><td>Pointer to the HID report data. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00418">418</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -836,7 +986,15 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00439">439</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p>Handles the "Set Ramp" HID report. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">report</td><td>Pointer to the HID report data. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00410">410</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -854,14 +1012,22 @@ Additional Inherited Members</h2></td></tr>
         </tr>
       </table>
 </div><div class="memdoc">
+
+<p>Sets the direction enable mask for the axes. This mask determines how direction parameters in HID reports are interpreted. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">mask</td><td>The new direction enable mask.</td></tr>
+  </table>
+  </dd>
+</dl>
 <p>Sets the mask where the direction enable bit is in the effect </p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00038">38</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00050">50</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
-<a id="a208283b8a09e8cb67461f47c491b8ad5" name="a208283b8a09e8cb67461f47c491b8ad5"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a208283b8a09e8cb67461f47c491b8ad5">&#9670;&#160;</a></span>start_FFB()</h2>
+<a id="a22c9cb2e90c778a2182e9a502e156919" name="a22c9cb2e90c778a2182e9a502e156919"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a22c9cb2e90c778a2182e9a502e156919">&#9670;&#160;</a></span>start_FFB()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -878,19 +1044,21 @@ Additional Inherited Members</h2></td></tr>
       </table>
   </td>
   <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel virtual">virtual</span></span>  </td>
+<span class="mlabels"><span class="mlabel override">override</span><span class="mlabel virtual">virtual</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">
 
+<p>Starts the FFB. @override from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a>. </p>
+
 <p>Reimplemented from <a class="el" href="class_effects_control_itf.html#aa9d41a8e64817900d3009af292d8143f">EffectsControlItf</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00178">178</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00190">190</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
-<a id="ae9eac7111c117c02442c8381e908d57d" name="ae9eac7111c117c02442c8381e908d57d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ae9eac7111c117c02442c8381e908d57d">&#9670;&#160;</a></span>stop_FFB()</h2>
+<a id="a05a4c36ecae69fb2ca171482efcaa7c4" name="a05a4c36ecae69fb2ca171482efcaa7c4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a05a4c36ecae69fb2ca171482efcaa7c4">&#9670;&#160;</a></span>stop_FFB()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -907,14 +1075,16 @@ Additional Inherited Members</h2></td></tr>
       </table>
   </td>
   <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel virtual">virtual</span></span>  </td>
+<span class="mlabels"><span class="mlabel override">override</span><span class="mlabel virtual">virtual</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">
 
+<p>Stops the FFB. @override from <a class="el" href="class_effects_control_itf.html" title="Helper interface class for common effects calculator related control functions. This class provides a...">EffectsControlItf</a>. </p>
+
 <p>Reimplemented from <a class="el" href="class_effects_control_itf.html#a16512ebf3b11a80fd3c6c6d6b980c1ab">EffectsControlItf</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00185">185</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00197">197</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -943,7 +1113,7 @@ Additional Inherited Members</h2></td></tr>
 
 <p>Implements <a class="el" href="class_effects_control_itf.html#a7154cc2df571a71d04281495d9715732">EffectsControlItf</a>.</p>
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00042">42</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8cpp_source.html#l00054">54</a> of file <a class="el" href="_hid_f_f_b_8cpp_source.html">HidFFB.cpp</a>.</p>
 
 </div>
 </div>
@@ -968,7 +1138,9 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00070">70</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
+<p>The number of axes supported by this FFB instance. </p>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00195">195</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
 
 </div>
 </div>
@@ -992,7 +1164,9 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00065">65</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
+<p>HID report structure for block load status. </p>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00190">190</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
 
 </div>
 </div>
@@ -1016,31 +1190,9 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00062">62</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
+<p>Mask to enable/disable directions for axes. Adjusted based on axis count. </p>
 
-</div>
-</div>
-<a id="a0c4ba47fb34b524816d94c70ee276628" name="a0c4ba47fb34b524816d94c70ee276628"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a0c4ba47fb34b524816d94c70ee276628">&#9670;&#160;</a></span>effects</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">std::array&lt;<a class="el" href="struct_f_f_b___effect.html">FFB_Effect</a>,<a class="el" href="class_effects_calculator.html#ac83b35e4836fa729a6014237e4954453">EffectsCalculator::max_effects</a>&gt;&amp; HidFFB::effects</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel private">private</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00047">47</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00187">187</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
 
 </div>
 </div>
@@ -1064,7 +1216,9 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00046">46</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
+<p>A shared pointer to the <a class="el" href="class_effects_calculator.html" title="This class is responsible for calculating the forces of all active FFB effects. It runs in its own th...">EffectsCalculator</a> instance. </p>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00123">123</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
 
 </div>
 </div>
@@ -1088,7 +1242,9 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00064">64</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
+<p>Flag indicating if FFB is globally active. </p>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00189">189</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
 
 </div>
 </div>
@@ -1112,7 +1268,9 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00066">66</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
+<p>HID report structure for PID pool status. </p>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00191">191</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
 
 </div>
 </div>
@@ -1136,7 +1294,9 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00068">68</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
+<p>HID report structure for general FFB status. </p>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00193">193</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
 
 </div>
 </div>
@@ -1160,7 +1320,9 @@ Additional Inherited Members</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00063">63</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
+<p>The number of currently active effects. </p>
+
+<p class="definition">Definition at line <a class="el" href="_hid_f_f_b_8h_source.html#l00188">188</a> of file <a class="el" href="_hid_f_f_b_8h_source.html">HidFFB.h</a>.</p>
 
 </div>
 </div>

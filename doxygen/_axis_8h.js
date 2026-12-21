@@ -1,7 +1,7 @@
 var _axis_8h =
 [
     [ "Control_t", "struct_control__t.html", "struct_control__t" ],
-    [ "AxisFlashAddrs", "struct_axis_flash_addrs.html", "struct_axis_flash_addrs" ],
+    [ "AxisFlashAddresses", "struct_axis_flash_addresses.html", "struct_axis_flash_addresses" ],
     [ "AxisConfig", "struct_axis_config.html", "struct_axis_config" ],
     [ "metric_t", "structmetric__t.html", "structmetric__t" ],
     [ "axis_metric_t", "structaxis__metric__t.html", "structaxis__metric__t" ],
@@ -18,13 +18,11 @@ var _axis_8h =
       [ "enctype", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a67450bbede4db564a69b7ff75e49c689", null ],
       [ "drvtype", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a37befb8449cef2f5f638fd7612fda2df", null ],
       [ "pos", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a5e0bdcbddccca4d66d74ba8c1cee1a68", null ],
-      [ "maxspeed", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a89cf9beeb9ea18529e4bd86703ab5392", null ],
-      [ "maxtorquerate", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715ac7681d83202d9b9b8fae3b1bd5a4e940", null ],
-      [ "fxratio", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a39d37a1e1318d45873b0443db487c948", null ],
       [ "curtorque", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a2246494328af04e5200e1e604782e983", null ],
       [ "curpos", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715af0b2e49c0d3953c76e09444ae521ebbe", null ],
       [ "curspd", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a3ad769e867fc4542140b3aada914c7aa", null ],
       [ "curaccel", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715aa8fb1b9588becd255abb42103bbef38d", null ],
+      [ "fxratio", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a39d37a1e1318d45873b0443db487c948", null ],
       [ "reductionScaler", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a07de0f7532baa4f3960bbc8033bb0b83", null ],
       [ "filterSpeed", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a3cca904bf1dff17a788c9fd75d6a8c1c", null ],
       [ "filterAccel", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a6c6490d008ccc9ba7e47d52887e4638f", null ],
@@ -32,7 +30,21 @@ var _axis_8h =
       [ "cpr", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a293a5b816a2fade15a3c7b02d660198b", null ],
       [ "axisfriction", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a508205b2d1782519cf35adece5beb6b5", null ],
       [ "axisinertia", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a24df21182655186dcbbf137d7992688e", null ],
+      [ "maxspeed", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a89cf9beeb9ea18529e4bd86703ab5392", null ],
+      [ "slewrate", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715aa7858e3bd161a5d3f4d304343a60c485", null ],
+      [ "calibrate_maxSlewRateDrv", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a95f64063b02d82c4bc935e254fe9f0ab", null ],
+      [ "maxSlewRateDrv", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715adf8cf1f2ba53c72e80007ea28559fd70", null ],
       [ "expo", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a44ca7efd814e428097af4d5e75b1cdf5", null ],
-      [ "exposcale", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a83ef61791be443263c353c5bcb09df8e", null ]
+      [ "exposcale", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a83ef61791be443263c353c5bcb09df8e", null ],
+      [ "equalizer", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a79b100e8b4c0c8d4aaf723243b4fcff0", null ],
+      [ "eqb1", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715af1ac73c36dc7defd88c1707f18f1227f", null ],
+      [ "eqb2", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a38ab4fc34274ee58d5c879ca9c16d733", null ],
+      [ "eqb3", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a7b2c1f333db904b86b21b8ec04695535", null ],
+      [ "eqb4", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a53bd92aee97b15e2001bf66d1e7da676", null ],
+      [ "eqb5", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a275537d15ac84bda7d69b5b0f1ee843c", null ],
+      [ "eqb6", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715ab2c46c8f3c8e128f03a919c3b1ce694a", null ],
+      [ "handsoff", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715a7917fe14d9f9c48f78a0963713b3cbfa", null ],
+      [ "handsoff_speed", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715afb5d430251cbcac467d396732073a19b", null ],
+      [ "handsoff_accel", "_axis_8h.html#ad3ecb30741dcdb99ec2fc80ca6fff715af5692c7116a1acdfc0800f6057bdf32d", null ]
     ] ]
 ];

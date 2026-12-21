@@ -110,16 +110,24 @@ $(function(){initNavTree('_effects_calculator_8h.html',''); initResizable(true);
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structeffect__gain__t.html">effect_gain_t</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Default gains for conditional effects.  <a href="structeffect__gain__t.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structeffect__scaler__t.html">effect_scaler_t</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Scaler values for conditional effects to adjust their intensity.  <a href="structeffect__scaler__t.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structeffect__biquad__t.html">effect_biquad_t</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="class_biquad.html">Biquad</a> filter coefficients for various effects.  <a href="structeffect__biquad__t.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structeffect__stat__t.html">effect_stat_t</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Statistics for each effect type.  <a href="structeffect__stat__t.html#details">More...</a><br /></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="struct_axis_system_intensities.html">AxisSystemIntensities</a></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="class_effects_calculator.html">EffectsCalculator</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">This class is responsible for calculating the forces of all active FFB effects. It runs in its own thread to perform the calculations.  <a href="class_effects_calculator.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="class_effects_control_itf.html">EffectsControlItf</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Helper interface class for common effects calculator related control functions. This class provides a common interface for controlling FFB effects.  <a href="class_effects_control_itf.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="enum-members" name="enum-members"></a>
@@ -147,6 +155,7 @@ Enumerations</h2></td></tr>
 , <br />
 &#160;&#160;<a class="el" href="#a8c1e274c9ae0e228a7e0a406bec8a694a008587bd99030db539879fa105999e34">effectsDetails</a>
 , <a class="el" href="#a8c1e274c9ae0e228a7e0a406bec8a694aa0112e256299170560cf2623b0a37403">effectsForces</a>
+, <a class="el" href="#a8c1e274c9ae0e228a7e0a406bec8a694ae7b1dd01e6cbb2b0fbb8e8f769d673ec">reconFilterMode</a>
 <br />
  }</td></tr>
 <tr class="separator:a8c1e274c9ae0e228a7e0a406bec8a694"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -190,9 +199,10 @@ Enumerations</h2></td></tr>
 <tr><td class="fieldname"><a id="a8c1e274c9ae0e228a7e0a406bec8a694a5d3bbd574d6ac4a496f31978f294f7c6" name="a8c1e274c9ae0e228a7e0a406bec8a694a5d3bbd574d6ac4a496f31978f294f7c6"></a>monitorEffect&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="a8c1e274c9ae0e228a7e0a406bec8a694a008587bd99030db539879fa105999e34" name="a8c1e274c9ae0e228a7e0a406bec8a694a008587bd99030db539879fa105999e34"></a>effectsDetails&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="a8c1e274c9ae0e228a7e0a406bec8a694aa0112e256299170560cf2623b0a37403" name="a8c1e274c9ae0e228a7e0a406bec8a694aa0112e256299170560cf2623b0a37403"></a>effectsForces&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="a8c1e274c9ae0e228a7e0a406bec8a694ae7b1dd01e6cbb2b0fbb8e8f769d673ec" name="a8c1e274c9ae0e228a7e0a406bec8a694ae7b1dd01e6cbb2b0fbb8e8f769d673ec"></a>reconFilterMode&#160;</td><td class="fielddoc"></td></tr>
 </table>
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00058">58</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00084">84</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 
 </div>
 </div>

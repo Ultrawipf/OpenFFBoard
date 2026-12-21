@@ -68,5 +68,7 @@ var searchData=
   ['usbtmc_5fstatus_5ftransfer_5fnot_5fin_5fprogress_65',['USBTMC_STATUS_TRANSFER_NOT_IN_PROGRESS',['../usbtmc_8h.html#ae5dcdfb01c55239e21f9fdcfe0b62692ab16090305ff3ddfc6f3071260ff42bd8',1,'usbtmc.h']]],
   ['useencoder_66',['useEncoder',['../_vesc_c_a_n_8h.html#a2125c9b686c373137058c5ae8fa4219fa2ab3e376a5be601a068bf43d5d70f17e',1,'VescCAN.h']]],
   ['useindex_67',['useindex',['../class_encoder_local.html#acc0ca4cd4abf53366f1b8e0afd80c2ccafad4d7b64a1a62f0d51054f4fc66f622',1,'EncoderLocal']]],
-  ['uvw_68',['uvw',['../_t_m_c4671_8h.html#a3b24d58867df0611d6df04e70b34c5c0a53f21197fd88556f12d066faea1684e9',1,'TMC4671.h']]]
+  ['uvw_68',['uvw',['../_t_m_c4671_8h.html#a3b24d58867df0611d6df04e70b34c5c0a53f21197fd88556f12d066faea1684e9',1,'TMC4671.h']]],
+  ['uvw_5fcfg_69',['UVW_CFG',['../class_encoder_t_w39.html#a96ae2893b3d8f9d887436ce177d5ba58a42bc55d9694fc1a6d10798e8324be437',1,'EncoderTW39']]],
+  ['uvwpairs_70',['uvwpairs',['../class_encoder_t_w39.html#a542cbe877714bd2ba273742750f8ceb0a039e4e78e5a8fee9ceae8f23eaef68f6',1,'EncoderTW39']]]
 ];

@@ -105,26 +105,36 @@ $(function(){initNavTree('structmetric__t.html',''); initResizable(true); });
 </div><!--header-->
 <div class="contents">
 
+<p>Holds the physical metrics of an axis at a point in time.  
+ <a href="#details">More...</a></p>
+
 <p><code>#include &lt;<a class="el" href="_axis_8h_source.html">Axis.h</a>&gt;</code></p>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
 Public Attributes</h2></td></tr>
 <tr class="memitem:a3ce28e8bf81def88f284a1068a098f24" id="r_a3ce28e8bf81def88f284a1068a098f24"><td class="memItemLeft" align="right" valign="top">float&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3ce28e8bf81def88f284a1068a098f24">accel</a> = 0</td></tr>
+<tr class="memdesc:a3ce28e8bf81def88f284a1068a098f24"><td class="mdescLeft">&#160;</td><td class="mdescRight">Acceleration in deg/s².  <br /></td></tr>
 <tr class="separator:a3ce28e8bf81def88f284a1068a098f24"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a50ffdb0c4bc4588f27a6647b909ae314" id="r_a50ffdb0c4bc4588f27a6647b909ae314"><td class="memItemLeft" align="right" valign="top">float&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a50ffdb0c4bc4588f27a6647b909ae314">speed</a> = 0</td></tr>
+<tr class="memdesc:a50ffdb0c4bc4588f27a6647b909ae314"><td class="mdescLeft">&#160;</td><td class="mdescRight">Speed in deg/s.  <br /></td></tr>
 <tr class="separator:a50ffdb0c4bc4588f27a6647b909ae314"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0840f892d7abddab9b8cc217472fd22f" id="r_a0840f892d7abddab9b8cc217472fd22f"><td class="memItemLeft" align="right" valign="top">int32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0840f892d7abddab9b8cc217472fd22f">pos_scaled_16b</a> = 0</td></tr>
+<tr class="memdesc:a0840f892d7abddab9b8cc217472fd22f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Scaled position as a 16-bit integer (-0x7fff to 0x7fff).  <br /></td></tr>
 <tr class="separator:a0840f892d7abddab9b8cc217472fd22f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5d8aae675bc421ae117b27b83ba73d69" id="r_a5d8aae675bc421ae117b27b83ba73d69"><td class="memItemLeft" align="right" valign="top">float&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5d8aae675bc421ae117b27b83ba73d69">pos_f</a> = 0</td></tr>
+<tr class="memdesc:a5d8aae675bc421ae117b27b83ba73d69"><td class="mdescLeft">&#160;</td><td class="mdescRight">Scaled position as a float (-1.0 to 1.0).  <br /></td></tr>
 <tr class="separator:a5d8aae675bc421ae117b27b83ba73d69"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a02c1b61e26413aaf19a366ce11612365" id="r_a02c1b61e26413aaf19a366ce11612365"><td class="memItemLeft" align="right" valign="top">float&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a02c1b61e26413aaf19a366ce11612365">posDegrees</a> = 0</td></tr>
+<tr class="memdesc:a02c1b61e26413aaf19a366ce11612365"><td class="mdescLeft">&#160;</td><td class="mdescRight">Position in degrees, not scaled to the selected range.  <br /></td></tr>
 <tr class="separator:a02c1b61e26413aaf19a366ce11612365"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a38efc8fc592028a5f34255606c2b78ee" id="r_a38efc8fc592028a5f34255606c2b78ee"><td class="memItemLeft" align="right" valign="top">int32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a38efc8fc592028a5f34255606c2b78ee">torque</a> = 0</td></tr>
+<tr class="memdesc:a38efc8fc592028a5f34255606c2b78ee"><td class="mdescLeft">&#160;</td><td class="mdescRight">Total torque applied to the axis.  <br /></td></tr>
 <tr class="separator:a38efc8fc592028a5f34255606c2b78ee"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
-<div class="textblock">
-<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00071">71</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
+<div class="textblock"><p>Holds the physical metrics of an axis at a point in time. </p>
+
+<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00096">96</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
 </div><h2 class="groupheader">Member Data Documentation</h2>
 <a id="a3ce28e8bf81def88f284a1068a098f24" name="a3ce28e8bf81def88f284a1068a098f24"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a3ce28e8bf81def88f284a1068a098f24">&#9670;&#160;</a></span>accel</h2>
@@ -138,7 +148,9 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00072">72</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
+<p>Acceleration in deg/s². </p>
+
+<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00097">97</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
 
 </div>
 </div>
@@ -154,7 +166,9 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00075">75</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
+<p>Scaled position as a float (-1.0 to 1.0). </p>
+
+<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00100">100</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
 
 </div>
 </div>
@@ -170,7 +184,9 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00074">74</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
+<p>Scaled position as a 16-bit integer (-0x7fff to 0x7fff). </p>
+
+<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00099">99</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
 
 </div>
 </div>
@@ -186,7 +202,9 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00076">76</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
+<p>Position in degrees, not scaled to the selected range. </p>
+
+<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00101">101</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
 
 </div>
 </div>
@@ -202,7 +220,9 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00073">73</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
+<p>Speed in deg/s. </p>
+
+<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00098">98</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
 
 </div>
 </div>
@@ -218,7 +238,9 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00077">77</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
+<p>Total torque applied to the axis. </p>
+
+<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00102">102</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
 
 </div>
 </div>

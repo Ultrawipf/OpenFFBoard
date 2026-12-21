@@ -96,9 +96,14 @@ var searchData=
   ['process_5ftx_93',['process_tx',['../dcd__eptri_8c.html#aaf5be748765056ba465bfc4089d17c91',1,'dcd_eptri.c']]],
   ['process_5fxfer_5fisr_94',['process_xfer_isr',['../dcd__lpc__ip3511_8c.html#acab18da634955b2c3495e29fdc5b7c84',1,'dcd_lpc_ip3511.c']]],
   ['processaxes_95',['processAxes',['../class_analog_axis_processing.html#a628126b87e568cd531f70650c5e9160d',1,'AnalogAxisProcessing']]],
-  ['programchange_96',['programChange',['../class_midi_handler.html#afe45148e43e8ab8ca665320ae17984bf',1,'MidiHandler']]],
-  ['pulseclipled_97',['pulseClipLed',['../led_effects_8h.html#a1cd112b38955f74851d7deaa197daf13',1,'pulseClipLed():&#160;ledEffects.cpp'],['../led_effects_8cpp.html#a1cd112b38955f74851d7deaa197daf13',1,'pulseClipLed():&#160;ledEffects.cpp']]],
-  ['pulseerrled_98',['pulseErrLed',['../led_effects_8h.html#ad5b4d9622c7c86db9826a600257172fa',1,'pulseErrLed():&#160;ledEffects.cpp'],['../led_effects_8cpp.html#ad5b4d9622c7c86db9826a600257172fa',1,'pulseErrLed():&#160;ledEffects.cpp']]],
-  ['pulsesysled_99',['pulseSysLed',['../led_effects_8h.html#abde88e5cecff56116feae6c4c789459b',1,'pulseSysLed():&#160;ledEffects.cpp'],['../led_effects_8cpp.html#abde88e5cecff56116feae6c4c789459b',1,'pulseSysLed():&#160;ledEffects.cpp']]],
-  ['pwminittimer_100',['pwmInitTimer',['../_motor_p_w_m_8h.html#ace15dc350de6e192efed087e5648cfd0',1,'pwmInitTimer(TIM_HandleTypeDef *timer, uint32_t channel, uint32_t period, uint32_t prescaler):&#160;MotorPWM.cpp'],['../_motor_p_w_m_8cpp.html#ace15dc350de6e192efed087e5648cfd0',1,'pwmInitTimer(TIM_HandleTypeDef *timer, uint32_t channel, uint32_t period, uint32_t prescaler):&#160;MotorPWM.cpp']]]
+  ['processforce_96',['processForce',['../class_effect.html#a74e7e1c659cb07b2eea375c910dcafe0',1,'Effect']]],
+  ['processsystemeffectforce_97',['processSystemEffectForce',['../class_effects_calculator.html#a452e427da17e0ec79e84f7d4c2dd9e1c',1,'EffectsCalculator']]],
+  ['programchange_98',['programChange',['../class_midi_handler.html#afe45148e43e8ab8ca665320ae17984bf',1,'MidiHandler']]],
+  ['pulseclipled_99',['pulseClipLed',['../led_effects_8h.html#a1cd112b38955f74851d7deaa197daf13',1,'pulseClipLed():&#160;ledEffects.cpp'],['../led_effects_8cpp.html#a1cd112b38955f74851d7deaa197daf13',1,'pulseClipLed():&#160;ledEffects.cpp']]],
+  ['pulseerrled_100',['pulseErrLed',['../led_effects_8h.html#ad5b4d9622c7c86db9826a600257172fa',1,'pulseErrLed():&#160;ledEffects.cpp'],['../led_effects_8cpp.html#ad5b4d9622c7c86db9826a600257172fa',1,'pulseErrLed():&#160;ledEffects.cpp']]],
+  ['pulsesysled_101',['pulseSysLed',['../led_effects_8h.html#abde88e5cecff56116feae6c4c789459b',1,'pulseSysLed():&#160;ledEffects.cpp'],['../led_effects_8cpp.html#abde88e5cecff56116feae6c4c789459b',1,'pulseSysLed():&#160;ledEffects.cpp']]],
+  ['push_102',['push',['../class_reconstruction_filter.html#a6eabc5f2aa37df815d16160c0ba16946',1,'ReconstructionFilter']]],
+  ['pushout_103',['pushOut',['../class_h_i_d___command_interface.html#a19e30bb6062da8c4aab053f782713a39',1,'HID_CommandInterface']]],
+  ['pushtxframe_104',['pushTxFrame',['../class_c_a_n___command_interface.html#a9e07546ceb7fbc8ad1a3596172189c47',1,'CAN_CommandInterface']]],
+  ['pwminittimer_105',['pwmInitTimer',['../_motor_p_w_m_8h.html#ace15dc350de6e192efed087e5648cfd0',1,'pwmInitTimer(TIM_HandleTypeDef *timer, uint32_t channel, uint32_t period, uint32_t prescaler):&#160;MotorPWM.cpp'],['../_motor_p_w_m_8cpp.html#ace15dc350de6e192efed087e5648cfd0',1,'pwmInitTimer(TIM_HandleTypeDef *timer, uint32_t channel, uint32_t period, uint32_t prescaler):&#160;MotorPWM.cpp']]]
 ];

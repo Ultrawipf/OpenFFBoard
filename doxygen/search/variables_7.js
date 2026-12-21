@@ -5,7 +5,7 @@ var searchData=
   ['gadpctl_2',['gadpctl',['../structdwc2__regs__t.html#a0a304ee6bcb742e747825ab9ec568ef8',1,'dwc2_regs_t']]],
   ['gahbcfg_3',['gahbcfg',['../structdwc2__regs__t.html#a041a6aedebc5a6bdaf749bfadc452d0d',1,'dwc2_regs_t']]],
   ['gahbcfg_5fbm_4',['gahbcfg_bm',['../structdwc2__regs__t.html#a7b917d72daf7dc036c4f8c65d83c6572',1,'dwc2_regs_t']]],
-  ['gain_5',['gain',['../class_effects_calculator.html#a7bc1656240ffd645a917f2e292761668',1,'EffectsCalculator::gain'],['../struct____attribute____.html#a7b5e1135ea483c594413089fd261cf1e',1,'__attribute__::gain'],['../struct_f_f_b___effect.html#a50c87a7dd2869fda3b59c0256067b808',1,'FFB_Effect::gain'],['../class_a_d_s111_x.html#a3f7f4b9755132f7c2b8d2914670e0cee',1,'ADS111X::gain'],['../struct_t_m_c4671_biquad__conf.html#a6ed605e09a026236c162c33b067d873f',1,'TMC4671Biquad_conf::gain']]],
+  ['gain_5',['gain',['../class_effect.html#aa2eba4a1520082b0106085098eda3bd0',1,'Effect::gain'],['../class_effects_calculator.html#a7bc1656240ffd645a917f2e292761668',1,'EffectsCalculator::gain'],['../struct____attribute____.html#a7b5e1135ea483c594413089fd261cf1e',1,'__attribute__::gain'],['../class_a_d_s111_x.html#a3f7f4b9755132f7c2b8d2914670e0cee',1,'ADS111X::gain'],['../struct_t_m_c4671_biquad__conf.html#a6ed605e09a026236c162c33b067d873f',1,'TMC4671Biquad_conf::gain']]],
   ['gdfifocfg_6',['gdfifocfg',['../structdwc2__regs__t.html#aef5cae4b488b9015f892480814454a53',1,'dwc2_regs_t']]],
   ['gear_7',['gear',['../class_shifter_analog.html#ad2f0d12125a0448eab86716e3547db46',1,'ShifterAnalog']]],
   ['gearratio_8',['gearRatio',['../struct_gear_ratio__t.html#ad07555ff5468dd6395cc9fc8179973f8',1,'GearRatio_t::gearRatio'],['../class_axis.html#a25791eaaa269ba040d2f4615a4035585',1,'Axis::gearRatio']]],

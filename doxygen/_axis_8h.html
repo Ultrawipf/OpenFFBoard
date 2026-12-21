@@ -110,18 +110,25 @@ $(function(){initNavTree('_axis_8h.html',''); initResizable(true); });
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="struct_control__t.html">Control_t</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Global control flags for all axes.  <a href="struct_control__t.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="struct_axis_flash_addrs.html">AxisFlashAddrs</a></td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="struct_axis_flash_addresses.html">AxisFlashAddresses</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Defines the flash memory addresses for axis-specific settings.  <a href="struct_axis_flash_addresses.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="struct_axis_config.html">AxisConfig</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Configuration for an axis, including driver and encoder types.  <a href="struct_axis_config.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmetric__t.html">metric_t</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Holds the physical metrics of an axis at a point in time.  <a href="structmetric__t.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structaxis__metric__t.html">axis_metric_t</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Holds the current and previous metrics for an axis, used for calculating derivatives.  <a href="structaxis__metric__t.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="struct_gear_ratio__t.html">GearRatio_t</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Represents a gear ratio for scaling encoder values.  <a href="struct_gear_ratio__t.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="class_axis.html">Axis</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">This class represents a single FFB axis. It handles the motor driver, encoder, and all related calculations for force feedback effects.  <a href="class_axis.html#details">More...</a><br /></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="enum-members" name="enum-members"></a>
@@ -139,26 +146,41 @@ Enumerations</h2></td></tr>
 , <br />
 &#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a37befb8449cef2f5f638fd7612fda2df">drvtype</a>
 , <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a5e0bdcbddccca4d66d74ba8c1cee1a68">pos</a>
-, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a89cf9beeb9ea18529e4bd86703ab5392">maxspeed</a>
-, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715ac7681d83202d9b9b8fae3b1bd5a4e940">maxtorquerate</a>
-, <br />
-&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a39d37a1e1318d45873b0443db487c948">fxratio</a>
 , <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a2246494328af04e5200e1e604782e983">curtorque</a>
 , <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715af0b2e49c0d3953c76e09444ae521ebbe">curpos</a>
-, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a3ad769e867fc4542140b3aada914c7aa">curspd</a>
 , <br />
-&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715aa8fb1b9588becd255abb42103bbef38d">curaccel</a>
+&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a3ad769e867fc4542140b3aada914c7aa">curspd</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715aa8fb1b9588becd255abb42103bbef38d">curaccel</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a39d37a1e1318d45873b0443db487c948">fxratio</a>
 , <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a07de0f7532baa4f3960bbc8033bb0b83">reductionScaler</a>
-, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a3cca904bf1dff17a788c9fd75d6a8c1c">filterSpeed</a>
+, <br />
+&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a3cca904bf1dff17a788c9fd75d6a8c1c">filterSpeed</a>
 , <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a6c6490d008ccc9ba7e47d52887e4638f">filterAccel</a>
-, <br />
-&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a7d34441f5e8fb727be2791f4661a5439">filterProfileId</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a7d34441f5e8fb727be2791f4661a5439">filterProfileId</a>
 , <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a293a5b816a2fade15a3c7b02d660198b">cpr</a>
-, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a508205b2d1782519cf35adece5beb6b5">axisfriction</a>
-, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a24df21182655186dcbbf137d7992688e">axisinertia</a>
 , <br />
-&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a44ca7efd814e428097af4d5e75b1cdf5">expo</a>
+&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a508205b2d1782519cf35adece5beb6b5">axisfriction</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a24df21182655186dcbbf137d7992688e">axisinertia</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a89cf9beeb9ea18529e4bd86703ab5392">maxspeed</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715aa7858e3bd161a5d3f4d304343a60c485">slewrate</a>
+, <br />
+&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a95f64063b02d82c4bc935e254fe9f0ab">calibrate_maxSlewRateDrv</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715adf8cf1f2ba53c72e80007ea28559fd70">maxSlewRateDrv</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a44ca7efd814e428097af4d5e75b1cdf5">expo</a>
 , <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a83ef61791be443263c353c5bcb09df8e">exposcale</a>
+, <br />
+&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a79b100e8b4c0c8d4aaf723243b4fcff0">equalizer</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715af1ac73c36dc7defd88c1707f18f1227f">eqb1</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a38ab4fc34274ee58d5c879ca9c16d733">eqb2</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a7b2c1f333db904b86b21b8ec04695535">eqb3</a>
+, <br />
+&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a53bd92aee97b15e2001bf66d1e7da676">eqb4</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a275537d15ac84bda7d69b5b0f1ee843c">eqb5</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715ab2c46c8f3c8e128f03a919c3b1ce694a">eqb6</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715a7917fe14d9f9c48f78a0963713b3cbfa">handsoff</a>
+, <br />
+&#160;&#160;<a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715afb5d430251cbcac467d396732073a19b">handsoff_speed</a>
+, <a class="el" href="#ad3ecb30741dcdb99ec2fc80ca6fff715af5692c7116a1acdfc0800f6057bdf32d">handsoff_accel</a>
 <br />
  }</td></tr>
 <tr class="separator:ad3ecb30741dcdb99ec2fc80ca6fff715"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -194,13 +216,11 @@ Enumerations</h2></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a67450bbede4db564a69b7ff75e49c689" name="ad3ecb30741dcdb99ec2fc80ca6fff715a67450bbede4db564a69b7ff75e49c689"></a>enctype&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a37befb8449cef2f5f638fd7612fda2df" name="ad3ecb30741dcdb99ec2fc80ca6fff715a37befb8449cef2f5f638fd7612fda2df"></a>drvtype&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a5e0bdcbddccca4d66d74ba8c1cee1a68" name="ad3ecb30741dcdb99ec2fc80ca6fff715a5e0bdcbddccca4d66d74ba8c1cee1a68"></a>pos&#160;</td><td class="fielddoc"></td></tr>
-<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a89cf9beeb9ea18529e4bd86703ab5392" name="ad3ecb30741dcdb99ec2fc80ca6fff715a89cf9beeb9ea18529e4bd86703ab5392"></a>maxspeed&#160;</td><td class="fielddoc"></td></tr>
-<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715ac7681d83202d9b9b8fae3b1bd5a4e940" name="ad3ecb30741dcdb99ec2fc80ca6fff715ac7681d83202d9b9b8fae3b1bd5a4e940"></a>maxtorquerate&#160;</td><td class="fielddoc"></td></tr>
-<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a39d37a1e1318d45873b0443db487c948" name="ad3ecb30741dcdb99ec2fc80ca6fff715a39d37a1e1318d45873b0443db487c948"></a>fxratio&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a2246494328af04e5200e1e604782e983" name="ad3ecb30741dcdb99ec2fc80ca6fff715a2246494328af04e5200e1e604782e983"></a>curtorque&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715af0b2e49c0d3953c76e09444ae521ebbe" name="ad3ecb30741dcdb99ec2fc80ca6fff715af0b2e49c0d3953c76e09444ae521ebbe"></a>curpos&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a3ad769e867fc4542140b3aada914c7aa" name="ad3ecb30741dcdb99ec2fc80ca6fff715a3ad769e867fc4542140b3aada914c7aa"></a>curspd&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715aa8fb1b9588becd255abb42103bbef38d" name="ad3ecb30741dcdb99ec2fc80ca6fff715aa8fb1b9588becd255abb42103bbef38d"></a>curaccel&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a39d37a1e1318d45873b0443db487c948" name="ad3ecb30741dcdb99ec2fc80ca6fff715a39d37a1e1318d45873b0443db487c948"></a>fxratio&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a07de0f7532baa4f3960bbc8033bb0b83" name="ad3ecb30741dcdb99ec2fc80ca6fff715a07de0f7532baa4f3960bbc8033bb0b83"></a>reductionScaler&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a3cca904bf1dff17a788c9fd75d6a8c1c" name="ad3ecb30741dcdb99ec2fc80ca6fff715a3cca904bf1dff17a788c9fd75d6a8c1c"></a>filterSpeed&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a6c6490d008ccc9ba7e47d52887e4638f" name="ad3ecb30741dcdb99ec2fc80ca6fff715a6c6490d008ccc9ba7e47d52887e4638f"></a>filterAccel&#160;</td><td class="fielddoc"></td></tr>
@@ -208,11 +228,25 @@ Enumerations</h2></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a293a5b816a2fade15a3c7b02d660198b" name="ad3ecb30741dcdb99ec2fc80ca6fff715a293a5b816a2fade15a3c7b02d660198b"></a>cpr&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a508205b2d1782519cf35adece5beb6b5" name="ad3ecb30741dcdb99ec2fc80ca6fff715a508205b2d1782519cf35adece5beb6b5"></a>axisfriction&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a24df21182655186dcbbf137d7992688e" name="ad3ecb30741dcdb99ec2fc80ca6fff715a24df21182655186dcbbf137d7992688e"></a>axisinertia&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a89cf9beeb9ea18529e4bd86703ab5392" name="ad3ecb30741dcdb99ec2fc80ca6fff715a89cf9beeb9ea18529e4bd86703ab5392"></a>maxspeed&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715aa7858e3bd161a5d3f4d304343a60c485" name="ad3ecb30741dcdb99ec2fc80ca6fff715aa7858e3bd161a5d3f4d304343a60c485"></a>slewrate&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a95f64063b02d82c4bc935e254fe9f0ab" name="ad3ecb30741dcdb99ec2fc80ca6fff715a95f64063b02d82c4bc935e254fe9f0ab"></a>calibrate_maxSlewRateDrv&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715adf8cf1f2ba53c72e80007ea28559fd70" name="ad3ecb30741dcdb99ec2fc80ca6fff715adf8cf1f2ba53c72e80007ea28559fd70"></a>maxSlewRateDrv&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a44ca7efd814e428097af4d5e75b1cdf5" name="ad3ecb30741dcdb99ec2fc80ca6fff715a44ca7efd814e428097af4d5e75b1cdf5"></a>expo&#160;</td><td class="fielddoc"></td></tr>
 <tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a83ef61791be443263c353c5bcb09df8e" name="ad3ecb30741dcdb99ec2fc80ca6fff715a83ef61791be443263c353c5bcb09df8e"></a>exposcale&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a79b100e8b4c0c8d4aaf723243b4fcff0" name="ad3ecb30741dcdb99ec2fc80ca6fff715a79b100e8b4c0c8d4aaf723243b4fcff0"></a>equalizer&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715af1ac73c36dc7defd88c1707f18f1227f" name="ad3ecb30741dcdb99ec2fc80ca6fff715af1ac73c36dc7defd88c1707f18f1227f"></a>eqb1&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a38ab4fc34274ee58d5c879ca9c16d733" name="ad3ecb30741dcdb99ec2fc80ca6fff715a38ab4fc34274ee58d5c879ca9c16d733"></a>eqb2&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a7b2c1f333db904b86b21b8ec04695535" name="ad3ecb30741dcdb99ec2fc80ca6fff715a7b2c1f333db904b86b21b8ec04695535"></a>eqb3&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a53bd92aee97b15e2001bf66d1e7da676" name="ad3ecb30741dcdb99ec2fc80ca6fff715a53bd92aee97b15e2001bf66d1e7da676"></a>eqb4&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a275537d15ac84bda7d69b5b0f1ee843c" name="ad3ecb30741dcdb99ec2fc80ca6fff715a275537d15ac84bda7d69b5b0f1ee843c"></a>eqb5&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715ab2c46c8f3c8e128f03a919c3b1ce694a" name="ad3ecb30741dcdb99ec2fc80ca6fff715ab2c46c8f3c8e128f03a919c3b1ce694a"></a>eqb6&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715a7917fe14d9f9c48f78a0963713b3cbfa" name="ad3ecb30741dcdb99ec2fc80ca6fff715a7917fe14d9f9c48f78a0963713b3cbfa"></a>handsoff&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715afb5d430251cbcac467d396732073a19b" name="ad3ecb30741dcdb99ec2fc80ca6fff715afb5d430251cbcac467d396732073a19b"></a>handsoff_speed&#160;</td><td class="fielddoc"></td></tr>
+<tr><td class="fieldname"><a id="ad3ecb30741dcdb99ec2fc80ca6fff715af5692c7116a1acdfc0800f6057bdf32d" name="ad3ecb30741dcdb99ec2fc80ca6fff715af5692c7116a1acdfc0800f6057bdf32d"></a>handsoff_accel&#160;</td><td class="fielddoc"></td></tr>
 </table>
 
-<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00093">93</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_axis_8h_source.html#l00123">123</a> of file <a class="el" href="_axis_8h_source.html">Axis.h</a>.</p>
 
 </div>
 </div>

@@ -106,6 +106,9 @@ $(function(){initNavTree('class_effects_control_itf.html',''); initResizable(tru
 </div><!--header-->
 <div class="contents">
 
+<p>Helper interface class for common effects calculator related control functions. This class provides a common interface for controlling FFB effects.  
+ <a href="#details">More...</a></p>
+
 <p><code>#include &lt;<a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>&gt;</code></p>
 <div class="dynheader">
 Inheritance diagram for EffectsControlItf:</div>
@@ -113,7 +116,7 @@ Inheritance diagram for EffectsControlItf:</div>
  <div class="center">
   <img src="class_effects_control_itf.png" usemap="#EffectsControlItf_map" alt=""/>
   <map id="EffectsControlItf_map" name="EffectsControlItf_map">
-<area href="class_hid_f_f_b.html" alt="HidFFB" shape="rect" coords="0,56,102,80"/>
+<area href="class_hid_f_f_b.html" title="This class handles the Force Feedback (FFB) HID communication. It inherits from UsbHidHandler to proc..." alt="HidFFB" shape="rect" coords="0,56,102,80"/>
 <area href="class_serial_f_f_b.html" alt="SerialFFB" shape="rect" coords="112,56,214,80"/>
   </map>
 </div></div>
@@ -121,24 +124,34 @@ Inheritance diagram for EffectsControlItf:</div>
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
 <tr class="memitem:a2923c462731a3837401aab98ee948fa6" id="r_a2923c462731a3837401aab98ee948fa6"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2923c462731a3837401aab98ee948fa6">set_FFB</a> (bool <a class="el" href="_o_drive_c_a_n_8h.html#a539f13973573e98e043ff32d1b899068a9ed39e2ea931586b6a985a6942ef573e">state</a>)=0</td></tr>
+<tr class="memdesc:a2923c462731a3837401aab98ee948fa6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Enables or disables FFB.  <br /></td></tr>
 <tr class="separator:a2923c462731a3837401aab98ee948fa6"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a16512ebf3b11a80fd3c6c6d6b980c1ab" id="r_a16512ebf3b11a80fd3c6c6d6b980c1ab"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a16512ebf3b11a80fd3c6c6d6b980c1ab">stop_FFB</a> ()</td></tr>
+<tr class="memdesc:a16512ebf3b11a80fd3c6c6d6b980c1ab"><td class="mdescLeft">&#160;</td><td class="mdescRight">Stops the FFB.  <br /></td></tr>
 <tr class="separator:a16512ebf3b11a80fd3c6c6d6b980c1ab"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa9d41a8e64817900d3009af292d8143f" id="r_aa9d41a8e64817900d3009af292d8143f"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa9d41a8e64817900d3009af292d8143f">start_FFB</a> ()</td></tr>
+<tr class="memdesc:aa9d41a8e64817900d3009af292d8143f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Starts the FFB.  <br /></td></tr>
 <tr class="separator:aa9d41a8e64817900d3009af292d8143f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5735ace08ee14ce52a266237ee374f25" id="r_a5735ace08ee14ce52a266237ee374f25"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5735ace08ee14ce52a266237ee374f25">reset_ffb</a> ()=0</td></tr>
+<tr class="memdesc:a5735ace08ee14ce52a266237ee374f25"><td class="mdescLeft">&#160;</td><td class="mdescRight">Resets all FFB effects.  <br /></td></tr>
 <tr class="separator:a5735ace08ee14ce52a266237ee374f25"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a02bd93bcb6d6e4b7c56d14e00468610f" id="r_a02bd93bcb6d6e4b7c56d14e00468610f"><td class="memItemLeft" align="right" valign="top">virtual uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a02bd93bcb6d6e4b7c56d14e00468610f">getConstantForceRate</a> ()</td></tr>
+<tr class="memdesc:a02bd93bcb6d6e4b7c56d14e00468610f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an estimate of the constant force effect update rate in Hz.  <br /></td></tr>
 <tr class="separator:a02bd93bcb6d6e4b7c56d14e00468610f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a756f884dd0667f5239def43b3ce5c46d" id="r_a756f884dd0667f5239def43b3ce5c46d"><td class="memItemLeft" align="right" valign="top">virtual uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a756f884dd0667f5239def43b3ce5c46d">getRate</a> ()</td></tr>
+<tr class="memdesc:a756f884dd0667f5239def43b3ce5c46d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an estimate of the overall effect update speed in Hz.  <br /></td></tr>
 <tr class="separator:a756f884dd0667f5239def43b3ce5c46d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a7b0129cf7b9a3d07529e5b293fb5193d" id="r_a7b0129cf7b9a3d07529e5b293fb5193d"><td class="memItemLeft" align="right" valign="top">virtual bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7b0129cf7b9a3d07529e5b293fb5193d">getFfbActive</a> ()=0</td></tr>
+<tr class="memdesc:a7b0129cf7b9a3d07529e5b293fb5193d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks if FFB is active.  <br /></td></tr>
 <tr class="separator:a7b0129cf7b9a3d07529e5b293fb5193d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a876f74209e2819cab9781c2a1c4f125f" id="r_a876f74209e2819cab9781c2a1c4f125f"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a876f74209e2819cab9781c2a1c4f125f">set_gain</a> (uint8_t gain)=0</td></tr>
+<tr class="memdesc:a876f74209e2819cab9781c2a1c4f125f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets the global gain for all effects.  <br /></td></tr>
 <tr class="separator:a876f74209e2819cab9781c2a1c4f125f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a2133cb5cabe34ccafd60d49ede3a2f1f" id="r_a2133cb5cabe34ccafd60d49ede3a2f1f"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2133cb5cabe34ccafd60d49ede3a2f1f">cfUpdateEvent</a> ()</td></tr>
+<tr class="memdesc:a2133cb5cabe34ccafd60d49ede3a2f1f"><td class="mdescLeft">&#160;</td><td class="mdescRight">To be called when a constant force update event occurs. Used for rate calculation.  <br /></td></tr>
 <tr class="separator:a2133cb5cabe34ccafd60d49ede3a2f1f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a05c4af3e6b912bf5b08f3fec832de96e" id="r_a05c4af3e6b912bf5b08f3fec832de96e"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a05c4af3e6b912bf5b08f3fec832de96e">fxUpdateEvent</a> ()</td></tr>
+<tr class="memdesc:a05c4af3e6b912bf5b08f3fec832de96e"><td class="mdescLeft">&#160;</td><td class="mdescRight">To be called when any FFB update event occurs. Used for rate calculation.  <br /></td></tr>
 <tr class="separator:a05c4af3e6b912bf5b08f3fec832de96e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a7154cc2df571a71d04281495d9715732" id="r_a7154cc2df571a71d04281495d9715732"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7154cc2df571a71d04281495d9715732">updateSamplerate</a> (float newSamplerate)=0</td></tr>
 <tr class="separator:a7154cc2df571a71d04281495d9715732"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -150,14 +163,17 @@ Private Attributes</h2></td></tr>
 <tr class="memitem:a5739e4e77971ba84a4ec5896e4c9552c" id="r_a5739e4e77971ba84a4ec5896e4c9552c"><td class="memItemLeft" align="right" valign="top"><a class="el" href="class_fast_moving_average.html">FastMovingAverage</a>&lt; float &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5739e4e77971ba84a4ec5896e4c9552c">cfUpdatePeriodAvg</a> {5}</td></tr>
 <tr class="separator:a5739e4e77971ba84a4ec5896e4c9552c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a31adb2a699bbefd5cbe06fc683f13fcc" id="r_a31adb2a699bbefd5cbe06fc683f13fcc"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a31adb2a699bbefd5cbe06fc683f13fcc">lastFxUpdate</a> = 0</td></tr>
+<tr class="memdesc:a31adb2a699bbefd5cbe06fc683f13fcc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Timestamp of the last FFB update.  <br /></td></tr>
 <tr class="separator:a31adb2a699bbefd5cbe06fc683f13fcc"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa1fcf4c2f23a85aca97c5d9a4cd53450" id="r_aa1fcf4c2f23a85aca97c5d9a4cd53450"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa1fcf4c2f23a85aca97c5d9a4cd53450">lastCfUpdate</a> = 0</td></tr>
+<tr class="memdesc:aa1fcf4c2f23a85aca97c5d9a4cd53450"><td class="mdescLeft">&#160;</td><td class="mdescRight">Timestamp of the last constant force update.  <br /></td></tr>
 <tr class="separator:aa1fcf4c2f23a85aca97c5d9a4cd53450"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
-<div class="textblock"><p>Helper interface class for common effects calculator related control functions </p>
+<div class="textblock"><p>Helper interface class for common effects calculator related control functions. This class provides a common interface for controlling FFB effects. </p>
+<p>Helper interface class for common effects calculator related control functions </p>
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00143">143</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00297">297</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 </div><h2 class="groupheader">Member Function Documentation</h2>
 <a id="a2133cb5cabe34ccafd60d49ede3a2f1f" name="a2133cb5cabe34ccafd60d49ede3a2f1f"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a2133cb5cabe34ccafd60d49ede3a2f1f">&#9670;&#160;</a></span>cfUpdateEvent()</h2>
@@ -182,7 +198,9 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8cpp_source.html#l01037">1037</a> of file <a class="el" href="_effects_calculator_8cpp_source.html">EffectsCalculator.cpp</a>.</p>
+<p>To be called when a constant force update event occurs. Used for rate calculation. </p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8cpp_source.html#l00748">748</a> of file <a class="el" href="_effects_calculator_8cpp_source.html">EffectsCalculator.cpp</a>.</p>
 
 </div>
 </div>
@@ -209,7 +227,9 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8cpp_source.html#l01042">1042</a> of file <a class="el" href="_effects_calculator_8cpp_source.html">EffectsCalculator.cpp</a>.</p>
+<p>To be called when any FFB update event occurs. Used for rate calculation. </p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8cpp_source.html#l00753">753</a> of file <a class="el" href="_effects_calculator_8cpp_source.html">EffectsCalculator.cpp</a>.</p>
 
 </div>
 </div>
@@ -235,9 +255,12 @@ Private Attributes</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+<p>Returns an estimate of the constant force effect update rate in Hz. </p>
+<dl class="section return"><dt>Returns</dt><dd>The estimated update rate.</dd></dl>
 <p>Calculates the frequency of the CF effect only </p>
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8cpp_source.html#l01025">1025</a> of file <a class="el" href="_effects_calculator_8cpp_source.html">EffectsCalculator.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8cpp_source.html#l00736">736</a> of file <a class="el" href="_effects_calculator_8cpp_source.html">EffectsCalculator.cpp</a>.</p>
 
 </div>
 </div>
@@ -264,7 +287,10 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Implemented in <a class="el" href="class_hid_f_f_b.html#abde71d53de6ebc0c407298f14a9ea0ed">HidFFB</a>, and <a class="el" href="class_serial_f_f_b.html#a807466e32baedd6a39f43e8d2617c174">SerialFFB</a>.</p>
+<p>Checks if FFB is active. </p>
+<dl class="section return"><dt>Returns</dt><dd>true if FFB is active, false otherwise. </dd></dl>
+
+<p>Implemented in <a class="el" href="class_hid_f_f_b.html#a5d568395cea76191779d1a7c03ce2b5c">HidFFB</a>, and <a class="el" href="class_serial_f_f_b.html#a807466e32baedd6a39f43e8d2617c174">SerialFFB</a>.</p>
 
 </div>
 </div>
@@ -290,9 +316,12 @@ Private Attributes</h2></td></tr>
   </tr>
 </table>
 </div><div class="memdoc">
+
+<p>Returns an estimate of the overall effect update speed in Hz. </p>
+<dl class="section return"><dt>Returns</dt><dd>The estimated update rate.</dd></dl>
 <p>Calculates the frequency of hid out reports </p>
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8cpp_source.html#l01011">1011</a> of file <a class="el" href="_effects_calculator_8cpp_source.html">EffectsCalculator.cpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8cpp_source.html#l00722">722</a> of file <a class="el" href="_effects_calculator_8cpp_source.html">EffectsCalculator.cpp</a>.</p>
 
 </div>
 </div>
@@ -319,7 +348,9 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Implemented in <a class="el" href="class_hid_f_f_b.html#acdc70e61e2993741d83f04850eba9a86">HidFFB</a>, and <a class="el" href="class_serial_f_f_b.html#af4878b8fc8b39528992f4cddb800a7ef">SerialFFB</a>.</p>
+<p>Resets all FFB effects. </p>
+
+<p>Implemented in <a class="el" href="class_hid_f_f_b.html#a5556b288ea2a55733dfc57de5d88198d">HidFFB</a>, and <a class="el" href="class_serial_f_f_b.html#af4878b8fc8b39528992f4cddb800a7ef">SerialFFB</a>.</p>
 
 </div>
 </div>
@@ -346,7 +377,15 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Implemented in <a class="el" href="class_hid_f_f_b.html#a179ecbead500f0c0a11f8eaf07361147">HidFFB</a>, and <a class="el" href="class_serial_f_f_b.html#ae0f19e03c766c5fedb96255dd5405a42">SerialFFB</a>.</p>
+<p>Enables or disables FFB. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">state</td><td>The new state of the FFB. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p>Implemented in <a class="el" href="class_hid_f_f_b.html#a64b9bc9bf2f5862bc31f62ac061979f5">HidFFB</a>, and <a class="el" href="class_serial_f_f_b.html#ae0f19e03c766c5fedb96255dd5405a42">SerialFFB</a>.</p>
 
 </div>
 </div>
@@ -373,7 +412,15 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Implemented in <a class="el" href="class_hid_f_f_b.html#a7cb4b9e7837698e13c25c8271f0c3362">HidFFB</a>, and <a class="el" href="class_serial_f_f_b.html#a96af9c32bd29321455ad1e88eb37e90c">SerialFFB</a>.</p>
+<p>Sets the global gain for all effects. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">gain</td><td>The new gain value. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+<p>Implemented in <a class="el" href="class_hid_f_f_b.html#af3544c08c02c7513b024ecfb2c706328">HidFFB</a>, and <a class="el" href="class_serial_f_f_b.html#a96af9c32bd29321455ad1e88eb37e90c">SerialFFB</a>.</p>
 
 </div>
 </div>
@@ -400,9 +447,11 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Reimplemented in <a class="el" href="class_hid_f_f_b.html#a208283b8a09e8cb67461f47c491b8ad5">HidFFB</a>.</p>
+<p>Starts the FFB. </p>
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00147">147</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p>Reimplemented in <a class="el" href="class_hid_f_f_b.html#a22c9cb2e90c778a2182e9a502e156919">HidFFB</a>.</p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00313">313</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 
 </div>
 </div>
@@ -429,9 +478,11 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Reimplemented in <a class="el" href="class_hid_f_f_b.html#ae9eac7111c117c02442c8381e908d57d">HidFFB</a>.</p>
+<p>Stops the FFB. </p>
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00146">146</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p>Reimplemented in <a class="el" href="class_hid_f_f_b.html#a05a4c36ecae69fb2ca171482efcaa7c4">HidFFB</a>.</p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00308">308</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 
 </div>
 </div>
@@ -483,7 +534,7 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00159">159</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00357">357</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 
 </div>
 </div>
@@ -507,7 +558,7 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00158">158</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00356">356</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 
 </div>
 </div>
@@ -531,7 +582,9 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00162">162</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p>Timestamp of the last constant force update. </p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00360">360</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 
 </div>
 </div>
@@ -555,7 +608,9 @@ Private Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00161">161</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
+<p>Timestamp of the last FFB update. </p>
+
+<p class="definition">Definition at line <a class="el" href="_effects_calculator_8h_source.html#l00359">359</a> of file <a class="el" href="_effects_calculator_8h_source.html">EffectsCalculator.h</a>.</p>
 
 </div>
 </div>

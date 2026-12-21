@@ -115,10 +115,11 @@ Inheritance diagram for CommandInterface:</div>
  <div class="center">
   <img src="class_command_interface.png" usemap="#CommandInterface_map" alt=""/>
   <map id="CommandInterface_map" name="CommandInterface_map">
-<area href="class_h_i_d___command_interface.html" alt="HID_CommandInterface" shape="rect" coords="0,56,156,80"/>
-<area href="class_string_command_interface.html" alt="StringCommandInterface" shape="rect" coords="166,56,322,80"/>
-<area href="class_c_d_c___command_interface.html" alt="CDC_CommandInterface" shape="rect" coords="83,112,239,136"/>
-<area href="class_u_a_r_t___command_interface.html" alt="UART_CommandInterface" shape="rect" coords="249,112,405,136"/>
+<area href="class_c_a_n___command_interface.html" alt="CAN_CommandInterface" shape="rect" coords="0,56,156,80"/>
+<area href="class_h_i_d___command_interface.html" alt="HID_CommandInterface" shape="rect" coords="166,56,322,80"/>
+<area href="class_string_command_interface.html" alt="StringCommandInterface" shape="rect" coords="332,56,488,80"/>
+<area href="class_c_d_c___command_interface.html" alt="CDC_CommandInterface" shape="rect" coords="249,112,405,136"/>
+<area href="class_u_a_r_t___command_interface.html" alt="UART_CommandInterface" shape="rect" coords="415,112,571,136"/>
   </map>
 </div></div>
 <table class="memberdecls">
@@ -307,7 +308,7 @@ Protected Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Reimplemented in <a class="el" href="class_c_d_c___command_interface.html#afca19a7a17a240a6b18464f6b9ab78a2">CDC_CommandInterface</a>, <a class="el" href="class_h_i_d___command_interface.html#aee27ff716dd92de28952827cb4800f10">HID_CommandInterface</a>, <a class="el" href="class_string_command_interface.html#a5ea88de8ab8c2c0a66398c7f9ab29d76">StringCommandInterface</a>, and <a class="el" href="class_u_a_r_t___command_interface.html#a53ba67271abdca90cda23bffd897e0ac">UART_CommandInterface</a>.</p>
+<p>Reimplemented in <a class="el" href="class_c_a_n___command_interface.html#abb9047f19f6eda45c4f1ad11a171864a">CAN_CommandInterface</a>, <a class="el" href="class_c_d_c___command_interface.html#afca19a7a17a240a6b18464f6b9ab78a2">CDC_CommandInterface</a>, <a class="el" href="class_h_i_d___command_interface.html#aee27ff716dd92de28952827cb4800f10">HID_CommandInterface</a>, <a class="el" href="class_string_command_interface.html#a5ea88de8ab8c2c0a66398c7f9ab29d76">StringCommandInterface</a>, and <a class="el" href="class_u_a_r_t___command_interface.html#a53ba67271abdca90cda23bffd897e0ac">UART_CommandInterface</a>.</p>
 
 <p class="definition">Definition at line <a class="el" href="_command_interface_8h_source.html#l00030">30</a> of file <a class="el" href="_command_interface_8h_source.html">CommandInterface.h</a>.</p>
 
@@ -336,7 +337,7 @@ Protected Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Implemented in <a class="el" href="class_h_i_d___command_interface.html#af3b0ce294e3cf0bb39b015b44d2e5f21">HID_CommandInterface</a>, and <a class="el" href="class_string_command_interface.html#a4cc52ed72ebbf064cea9117af032f61a">StringCommandInterface</a>.</p>
+<p>Implemented in <a class="el" href="class_c_a_n___command_interface.html#a07407f32a5a16a798b2d98165d537d04">CAN_CommandInterface</a>, <a class="el" href="class_h_i_d___command_interface.html#af3b0ce294e3cf0bb39b015b44d2e5f21">HID_CommandInterface</a>, and <a class="el" href="class_string_command_interface.html#a4cc52ed72ebbf064cea9117af032f61a">StringCommandInterface</a>.</p>
 
 </div>
 </div>
@@ -363,6 +364,8 @@ Protected Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 <p>Command thread requests new commands Return true if any are ready, false otherwise If true it will request the vector of parsed commands </p>
+
+<p>Reimplemented in <a class="el" href="class_c_a_n___command_interface.html#a3ec842cf5d86705d1aee0440c774174a">CAN_CommandInterface</a>.</p>
 
 <p class="definition">Definition at line <a class="el" href="_command_interface_8cpp_source.html#l00070">70</a> of file <a class="el" href="_command_interface_8cpp_source.html">CommandInterface.cpp</a>.</p>
 
@@ -438,7 +441,7 @@ Protected Attributes</h2></td></tr>
 </div><div class="memdoc">
 <p>Returns true if it can send replies. False if the command thread should wait until previous replies are processed </p>
 
-<p>Reimplemented in <a class="el" href="class_c_d_c___command_interface.html#ab4156859243412ba1096da77ba362114">CDC_CommandInterface</a>, <a class="el" href="class_h_i_d___command_interface.html#aa625a828d7101ba5f547c17792c0d518">HID_CommandInterface</a>, and <a class="el" href="class_u_a_r_t___command_interface.html#af0af1f8d410b74ae0885741048e302df">UART_CommandInterface</a>.</p>
+<p>Reimplemented in <a class="el" href="class_c_a_n___command_interface.html#ae2c15b9d2c602621a38bd434ba7b0ce4">CAN_CommandInterface</a>, <a class="el" href="class_c_d_c___command_interface.html#ab4156859243412ba1096da77ba362114">CDC_CommandInterface</a>, <a class="el" href="class_h_i_d___command_interface.html#aa625a828d7101ba5f547c17792c0d518">HID_CommandInterface</a>, and <a class="el" href="class_u_a_r_t___command_interface.html#af0af1f8d410b74ae0885741048e302df">UART_CommandInterface</a>.</p>
 
 <p class="definition">Definition at line <a class="el" href="_command_interface_8cpp_source.html#l00078">78</a> of file <a class="el" href="_command_interface_8cpp_source.html">CommandInterface.cpp</a>.</p>
 
@@ -471,7 +474,7 @@ Protected Attributes</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Implemented in <a class="el" href="class_c_d_c___command_interface.html#af31b6fd24807615c725d70fcb3b9988d">CDC_CommandInterface</a>, <a class="el" href="class_h_i_d___command_interface.html#a6a913e1e7225f647e9ced6141aad0eb5">HID_CommandInterface</a>, and <a class="el" href="class_u_a_r_t___command_interface.html#a09736493130ab2e26d6539de43fdb244">UART_CommandInterface</a>.</p>
+<p>Implemented in <a class="el" href="class_c_a_n___command_interface.html#aa8cc6db6ec1e71e61594cba2af047784">CAN_CommandInterface</a>, <a class="el" href="class_c_d_c___command_interface.html#af31b6fd24807615c725d70fcb3b9988d">CDC_CommandInterface</a>, <a class="el" href="class_h_i_d___command_interface.html#a6a913e1e7225f647e9ced6141aad0eb5">HID_CommandInterface</a>, and <a class="el" href="class_u_a_r_t___command_interface.html#a09736493130ab2e26d6539de43fdb244">UART_CommandInterface</a>.</p>
 
 </div>
 </div>

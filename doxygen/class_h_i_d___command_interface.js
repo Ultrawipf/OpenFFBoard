@@ -5,6 +5,8 @@ var class_h_i_d___command_interface =
     [ "getHelpstring", "class_h_i_d___command_interface.html#aee27ff716dd92de28952827cb4800f10", null ],
     [ "getNewCommands", "class_h_i_d___command_interface.html#af3b0ce294e3cf0bb39b015b44d2e5f21", null ],
     [ "hidCmdCallback", "class_h_i_d___command_interface.html#aaa94bf5030e6715ec04762e7cbe37c6d", null ],
+    [ "hostPolling", "class_h_i_d___command_interface.html#af1f5f9dfc02272408324649b9bcd6ddc", null ],
+    [ "pushOut", "class_h_i_d___command_interface.html#a19e30bb6062da8c4aab053f782713a39", null ],
     [ "queueReplyValues", "class_h_i_d___command_interface.html#a13031739d485175d52dfad89a1a3b5d1", null ],
     [ "readyToSend", "class_h_i_d___command_interface.html#aa625a828d7101ba5f547c17792c0d518", null ],
     [ "Run", "class_h_i_d___command_interface.html#af081cacc2176077655f7f6bbdd1f3e1a", null ],
@@ -15,7 +17,9 @@ var class_h_i_d___command_interface =
     [ "commands", "class_h_i_d___command_interface.html#a4ed8cfdfef8069f1a8b5c6e25bacc516", null ],
     [ "enableBroadcastFromOtherInterfaces", "class_h_i_d___command_interface.html#a06b4fce172baa678a0cc1d4e30ddb9c3", null ],
     [ "globalInterface", "class_h_i_d___command_interface.html#adf3d6fb173733a49a49ddf4c6cbf846c", null ],
+    [ "lastTxCompleteTime", "class_h_i_d___command_interface.html#af74268bd40cfe54b55a41ad80012681d", null ],
     [ "maxQueuedReplies", "class_h_i_d___command_interface.html#a9272c2ea6538ee42534a8a0a6a85ea12", null ],
     [ "maxQueuedRepliesBroadcast", "class_h_i_d___command_interface.html#a329dd9f35a54566b99f25e81f9451ab5", null ],
-    [ "outBuffer", "class_h_i_d___command_interface.html#a84cd690504c847a3c09fe559079888c0", null ]
+    [ "outBuffer", "class_h_i_d___command_interface.html#a84cd690504c847a3c09fe559079888c0", null ],
+    [ "outBufferMutex", "class_h_i_d___command_interface.html#ab33328cc4662dd3811bb9022744aa648", null ]
 ];

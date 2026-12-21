@@ -13,5 +13,6 @@ var searchData=
   ['axis_10',['Axis',['../class_axis.html',1,'']]],
   ['axis_5fmetric_5ft_11',['axis_metric_t',['../structaxis__metric__t.html',1,'']]],
   ['axisconfig_12',['AxisConfig',['../struct_axis_config.html',1,'']]],
-  ['axisflashaddrs_13',['AxisFlashAddrs',['../struct_axis_flash_addrs.html',1,'']]]
+  ['axisflashaddresses_13',['AxisFlashAddresses',['../struct_axis_flash_addresses.html',1,'']]],
+  ['axissystemintensities_14',['AxisSystemIntensities',['../struct_axis_system_intensities.html',1,'']]]
 ];

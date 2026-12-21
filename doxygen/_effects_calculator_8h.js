@@ -4,6 +4,7 @@ var _effects_calculator_8h =
     [ "effect_scaler_t", "structeffect__scaler__t.html", "structeffect__scaler__t" ],
     [ "effect_biquad_t", "structeffect__biquad__t.html", "structeffect__biquad__t" ],
     [ "effect_stat_t", "structeffect__stat__t.html", "structeffect__stat__t" ],
+    [ "AxisSystemIntensities", "struct_axis_system_intensities.html", "struct_axis_system_intensities" ],
     [ "EffectsCalculator", "class_effects_calculator.html", "class_effects_calculator" ],
     [ "EffectsControlItf", "class_effects_control_itf.html", "class_effects_control_itf" ],
     [ "EffectsCalculator_commands", "_effects_calculator_8h.html#a8c1e274c9ae0e228a7e0a406bec8a694", [
@@ -24,6 +25,7 @@ var _effects_calculator_8h =
       [ "frictionPctSpeedToRampup", "_effects_calculator_8h.html#a8c1e274c9ae0e228a7e0a406bec8a694aa9d77f170a4358639f3150e4b7c391c3", null ],
       [ "monitorEffect", "_effects_calculator_8h.html#a8c1e274c9ae0e228a7e0a406bec8a694a5d3bbd574d6ac4a496f31978f294f7c6", null ],
       [ "effectsDetails", "_effects_calculator_8h.html#a8c1e274c9ae0e228a7e0a406bec8a694a008587bd99030db539879fa105999e34", null ],
-      [ "effectsForces", "_effects_calculator_8h.html#a8c1e274c9ae0e228a7e0a406bec8a694aa0112e256299170560cf2623b0a37403", null ]
+      [ "effectsForces", "_effects_calculator_8h.html#a8c1e274c9ae0e228a7e0a406bec8a694aa0112e256299170560cf2623b0a37403", null ],
+      [ "reconFilterMode", "_effects_calculator_8h.html#a8c1e274c9ae0e228a7e0a406bec8a694ae7b1dd01e6cbb2b0fbb8e8f769d673ec", null ]
     ] ]
 ];

@@ -54,7 +54,8 @@ var hierarchy =
     [ "AxesManager", "class_axes_manager.html", null ],
     [ "axis_metric_t", "structaxis__metric__t.html", null ],
     [ "AxisConfig", "struct_axis_config.html", null ],
-    [ "AxisFlashAddrs", "struct_axis_flash_addrs.html", null ],
+    [ "AxisFlashAddresses", "struct_axis_flash_addresses.html", null ],
+    [ "AxisSystemIntensities", "struct_axis_system_intensities.html", null ],
     [ "Biquad", "class_biquad.html", null ],
     [ "biquad_constant_t", "structbiquad__constant__t.html", null ],
     [ "btd_interface_t", "structbtd__interface__t.html", null ],
@@ -67,6 +68,7 @@ var hierarchy =
     [ "CAN_tx_msg", "struct_c_a_n__tx__msg.html", null ],
     [ "CanHandler", "class_can_handler.html", [
       [ "CANPort_2B", "class_c_a_n_port__2_b.html", null ],
+      [ "CAN_CommandInterface", "class_c_a_n___command_interface.html", null ],
       [ "CanAnalogBase", "class_can_analog_base.html", [
         [ "CanAnalog< AMOUNT >", "class_can_analog.html", null ]
       ] ],
@@ -86,6 +88,7 @@ var hierarchy =
       ] ]
     ] ],
     [ "CANPortHardwareConfig", "class_c_a_n_port_hardware_config.html", null ],
+    [ "CanRawCommand", "struct_can_raw_command.html", null ],
     [ "CDCcomm", "class_c_d_ccomm.html", null ],
     [ "cdcd_interface_t", "structcdcd__interface__t.html", null ],
     [ "cdch_interface_t", "structcdch__interface__t.html", null ],
@@ -110,6 +113,7 @@ var hierarchy =
         [ "EncoderBissC", "class_encoder_biss_c.html", null ],
         [ "EncoderLocal", "class_encoder_local.html", null ],
         [ "EncoderSSI", "class_encoder_s_s_i.html", null ],
+        [ "EncoderTW39", "class_encoder_t_w39.html", null ],
         [ "MotorSimplemotion", "class_motor_simplemotion.html", [
           [ "MotorSimplemotion1", "class_motor_simplemotion1.html", null ],
           [ "MotorSimplemotion2", "class_motor_simplemotion2.html", null ]
@@ -164,6 +168,7 @@ var hierarchy =
       [ "EncoderBissC", "class_encoder_biss_c.html", null ],
       [ "EncoderLocal", "class_encoder_local.html", null ],
       [ "EncoderSSI", "class_encoder_s_s_i.html", null ],
+      [ "EncoderTW39", "class_encoder_t_w39.html", null ],
       [ "FFBoardMain", "class_f_f_board_main.html", null ],
       [ "I2CPort", "class_i2_c_port.html", null ],
       [ "LocalAnalog", "class_local_analog.html", null ],
@@ -182,6 +187,7 @@ var hierarchy =
       [ "VescCAN", "class_vesc_c_a_n.html", null ]
     ] ],
     [ "CommandInterface", "class_command_interface.html", [
+      [ "CAN_CommandInterface", "class_c_a_n___command_interface.html", null ],
       [ "HID_CommandInterface", "class_h_i_d___command_interface.html", null ],
       [ "StringCommandInterface", "class_string_command_interface.html", [
         [ "CDC_CommandInterface", "class_c_d_c___command_interface.html", null ],
@@ -207,6 +213,25 @@ var hierarchy =
     [ "dwc2_epout_t", "structdwc2__epout__t.html", null ],
     [ "dwc2_regs_t", "structdwc2__regs__t.html", null ],
     [ "ecm_notify_struct", "structecm__notify__struct.html", null ],
+    [ "Effect", "class_effect.html", [
+      [ "EffectConditional", "class_effect_conditional.html", [
+        [ "EffectDamper", "class_effect_damper.html", null ],
+        [ "EffectFriction", "class_effect_friction.html", null ],
+        [ "EffectInertia", "class_effect_inertia.html", null ],
+        [ "EffectSpring", "class_effect_spring.html", null ]
+      ] ],
+      [ "EffectTemporal", "class_effect_temporal.html", [
+        [ "EffectConstant", "class_effect_constant.html", null ],
+        [ "EffectPeriodic", "class_effect_periodic.html", [
+          [ "EffectSawtoothDown", "class_effect_sawtooth_down.html", null ],
+          [ "EffectSawtoothUp", "class_effect_sawtooth_up.html", null ],
+          [ "EffectSine", "class_effect_sine.html", null ],
+          [ "EffectSquare", "class_effect_square.html", null ],
+          [ "EffectTriangle", "class_effect_triangle.html", null ]
+        ] ],
+        [ "EffectRamp", "class_effect_ramp.html", null ]
+      ] ]
+    ] ],
     [ "effect_biquad_t", "structeffect__biquad__t.html", null ],
     [ "effect_gain_t", "structeffect__gain__t.html", null ],
     [ "effect_scaler_t", "structeffect__scaler__t.html", null ],
@@ -249,7 +274,6 @@ var hierarchy =
     ] ],
     [ "FastAvg< T, LEN >", "class_fast_avg.html", null ],
     [ "FastMovingAverage< T >", "class_fast_moving_average.html", null ],
-    [ "FFB_Effect", "struct_f_f_b___effect.html", null ],
     [ "FFB_Effect_Condition", "struct_f_f_b___effect___condition.html", null ],
     [ "FFBHIDMain::FFB_update_rates::FFB_update_rate_divider", "struct_f_f_b_h_i_d_main_1_1_f_f_b__update__rates_1_1_f_f_b__update__rate__divider.html", null ],
     [ "FFBHIDMain::FFB_update_rates", "struct_f_f_b_h_i_d_main_1_1_f_f_b__update__rates.html", null ],
@@ -339,6 +363,7 @@ var hierarchy =
       [ "EncoderBissC", "class_encoder_biss_c.html", null ],
       [ "EncoderLocal", "class_encoder_local.html", null ],
       [ "EncoderSSI", "class_encoder_s_s_i.html", null ],
+      [ "EncoderTW39", "class_encoder_t_w39.html", null ],
       [ "FFBHIDMain", "class_f_f_b_h_i_d_main.html", null ],
       [ "I2CPort", "class_i2_c_port.html", null ],
       [ "MotorPWM", "class_motor_p_w_m.html", null ],
@@ -359,6 +384,7 @@ var hierarchy =
       [ "cpp_freertos::ReadWriteLockPreferReader", "classcpp__freertos_1_1_read_write_lock_prefer_reader.html", null ],
       [ "cpp_freertos::ReadWriteLockPreferWriter", "classcpp__freertos_1_1_read_write_lock_prefer_writer.html", null ]
     ] ],
+    [ "ReconstructionFilter", "class_reconstruction_filter.html", null ],
     [ "RingBuffer", "struct_ring_buffer.html", null ],
     [ "RingBufferWrapper", "class_ring_buffer_wrapper.html", null ],
     [ "rndis_msg_initialize_cmplt_t", "structrndis__msg__initialize__cmplt__t.html", null ],
@@ -389,6 +415,7 @@ var hierarchy =
     [ "SPIDevice", "class_s_p_i_device.html", [
       [ "EncoderBissC", "class_encoder_biss_c.html", null ],
       [ "EncoderSSI", "class_encoder_s_s_i.html", null ],
+      [ "EncoderTW39", "class_encoder_t_w39.html", null ],
       [ "MtEncoderSPI", "class_mt_encoder_s_p_i.html", null ],
       [ "SPI_Buttons", "class_s_p_i___buttons.html", null ],
       [ "ShifterAnalog::G27ShifterButtonClient", "class_shifter_analog_1_1_g27_shifter_button_client.html", null ],
@@ -405,9 +432,11 @@ var hierarchy =
     [ "cpp_freertos::Thread", "classcpp__freertos_1_1_thread.html", [
       [ "ADS111X_AnalogSource", "class_a_d_s111_x___analog_source.html", null ],
       [ "CANInputMain", "class_c_a_n_input_main.html", null ],
+      [ "CAN_CommandInterface", "class_c_a_n___command_interface.html", null ],
       [ "CDC_CommandInterface", "class_c_d_c___command_interface.html", null ],
       [ "EffectsCalculator", "class_effects_calculator.html", null ],
       [ "EncoderBissC", "class_encoder_biss_c.html", null ],
+      [ "EncoderTW39", "class_encoder_t_w39.html", null ],
       [ "ErrorPrinter", "class_error_printer.html", null ],
       [ "FFBHIDMain", "class_f_f_b_h_i_d_main.html", null ],
       [ "FFBoardMainCommandThread", "class_f_f_board_main_command_thread.html", null ],
